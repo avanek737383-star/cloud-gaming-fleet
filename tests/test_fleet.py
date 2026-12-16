@@ -81,10 +81,30 @@ def test_hub_game_buttons_centered_and_auto_theme():
     assert "background: var(--bg); color: var(--text);" in html
 
 
+def test_mario_kart_8_in_all_catalog_copies():
+    # MK8 is loose-format (base + update + DLC folders), so the catalog
+    # points at Turbo.rpx and size_bytes is the .rpx size the PC agent
+    # checks for presence — not the multi-GB base folder.
+    copies = []
+    for rel in ("catalog.json", os.path.join("hub", "catalog.json"),
+                os.path.join("pc-agent", "catalog.json")):
+        with open(os.path.join(ROOT, rel), encoding="utf-8") as fh:
+            copies.append(json.load(fh))
+    assert copies[0] == copies[1] == copies[2], "catalog copies drifted"
+    version = open(os.path.join(ROOT, "VERSION"), encoding="utf-8").read().strip()
+    assert copies[0]["version"] == version
+    cemu = next(s for s in copies[0]["systems"] if s["id"] == "cemu")
+    mk8 = next(g for g in cemu["games"] if g["id"] == "mk8")
+    assert mk8["name"] == "Mario Kart 8 (all DLC)"
+    assert mk8["path"].endswith(r"Base Games\MARIO KART 8 [AMKE01]\code\Turbo.rpx")
+    assert mk8["size_bytes"] == 7097024
+
+
 if __name__ == "__main__":
     test_catalog_systems()
     test_dsu_packet_shape()
     test_launch_specs_cover_catalog()
     test_hub_action_buttons_full_width()
     test_hub_game_buttons_centered_and_auto_theme()
-    print("5/5 pass")
+    test_mario_kart_8_in_all_catalog_copies()
+    print("6/6 pass")

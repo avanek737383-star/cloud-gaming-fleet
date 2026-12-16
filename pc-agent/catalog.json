@@ -60,6 +60,12 @@
      "name": "Super Smash Bros. for Wii U (all DLC)",
      "path": "Y:\\CloudGaming\\WiiU\\Super Smash Bros.Wii U [all DLC].wua",
      "size_bytes": 14363867696
+    },
+    {
+     "id": "mk8",
+     "name": "Mario Kart 8 (all DLC)",
+     "path": "Y:\\CloudGaming\\WiiU\\Mario Kart 8 (USA) [WII U]\\Base Games\\MARIO KART 8 [AMKE01]\\code\\Turbo.rpx",
+     "size_bytes": 7097024
     }
    ],
    "icon": "🎮",
@@ -176,5 +182,5 @@
    "status": "ready"
   }
  ],
- "version": "1.0.0"
+ "version": "1.0.3"
 }

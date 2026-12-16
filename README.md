@@ -32,7 +32,7 @@ and are copied to `Y:\CloudGaming\` on the PC.
 | Card | Engine | State |
 | --- | --- | --- |
 | Wii & GameCube | Dolphin 2609b | Live; XInput pad mappings + fullscreen configured |
-| Wii U | Cemu 2.6 | Installed; BOTW/Smash .wua copying to PC |
+| Wii U | Cemu 2.6 | BOTW/Smash .wua + Mario Kart 8 (loose format, update/DLC in mlc) |
 | Nintendo 3DS | Azahar 2127.1.1 | Installed; 3DS library copying to PC |
 | Rocket League & Epic | Epic Launcher | Launcher present; Rocket League not installed yet (empty Y: folder) |
 | Android (modern) | BlueStacks 5 | Installed (Tiramisu64 instance) |
@@ -40,6 +40,11 @@ and are copied to `Y:\CloudGaming\` on the PC.
 | PC Desktop | MoonlightWeb/Steam | Live |
 
 ## Version
+
+1.0.3 — Dec 16, 2026. Mario Kart 8 joins the Wii U card. Andrew
+remembered it was loose multi-folder files, not one .wua: base game +
+v64 update + DLC extracted on the PC, update/DLC installed into
+Cemu's mlc, hub button launches Turbo.rpx.
 
 1.0.2 — Dec 16, 2026. Game buttons stretch to fill their card with
 centered labels, and the hub follows the phone's automatic

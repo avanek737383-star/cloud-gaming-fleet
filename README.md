@@ -1,0 +1,45 @@
+# Cloud Gaming Fleet
+
+Andrew's home cloud gaming: FREEHPGAMER (Windows PC, RTX A2000) runs the
+games, the iPhone is just a screen + touch controller, everything rides
+the tailnet. No game files or ROMs in this repo — those live on ONEFIVE
+and are copied to `Y:\CloudGaming\` on the PC.
+
+## Pieces
+
+- **Hub** (`hub/`, NUC, Tailscale Serve :8490 → local :8130) — the picker
+  page: one card per system (Wii/GameCube, Wii U, 3DS, Epic/Rocket League,
+  modern Android, legacy Android, PC desktop), live PC status, launch/stop,
+  gyro toggle. Registered in the Service Launcher as "Cloud Gaming".
+- **PC agent** (`pc-agent/agent.py`, FREEHPGAMER, localhost :8491,
+  Tailscale Serve :8491) — status, launch/stop, and the gyro bridge.
+  Runs at startup as SYSTEM via the `CloudGamingAgent` scheduled task.
+  Launches go through the `CloudGamingLaunch` task so games land in the
+  interactive desktop session MoonlightWeb captures. Launching sets
+  `C:\AI\gpu-busy.flag` so Folding@home yields the GPU; stopping clears it.
+- **Stream** — MoonlightWeb 0.5.0 on the PC (native capture/NVENC/WebRTC,
+  built-in on-screen controller), reached at
+  `https://freehpgamer.taile72a68.ts.net:8490/` (Tailscale Serve proxying
+  its local HTTPS, so the page is a real secure context). Internet link
+  stays OFF; tailnet only. Sunshine is also installed as a fallback host.
+- **Gyro bridge** — hub page sends iPhone `devicemotion` over a WebSocket
+  to the agent, which re-emits it as DSU (Cemuhook protocol, UDP 26760)
+  for Cemu/Azahar/Dolphin motion. Axis signs may need live tuning per
+  emulator; the Calibrate button zeroes gyro bias.
+
+## Systems
+
+| Card | Engine | State |
+| --- | --- | --- |
+| Wii & GameCube | Dolphin 2609b | Live; XInput pad mappings + fullscreen configured |
+| Wii U | Cemu 2.6 | Installed; BOTW/Smash .wua copying to PC |
+| Nintendo 3DS | Azahar 2127.1.1 | Installed; 3DS library copying to PC |
+| Rocket League & Epic | Epic Launcher | Launcher present; Rocket League not installed yet (empty Y: folder) |
+| Android (modern) | BlueStacks 5 | Installed (Tiramisu64 instance) |
+| Android 2.3.6 | VirtualBox | Existing Android_X86_64 VM found powered off; version TBD |
+| PC Desktop | MoonlightWeb/Steam | Live |
+
+## Version
+
+1.0.0 — Dec 15, 2026. First end-to-end proof: New Super Mario Bros. Wii
+launched from the hub API into Dolphin in the interactive session.

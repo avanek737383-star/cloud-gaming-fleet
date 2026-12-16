@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>🎮 Cloud Gaming</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { margin: 0; font-family: -apple-system, system-ui, sans-serif; background: #0b0b14; color: #f2f2fa;
+         padding: max(16px, env(safe-area-inset-top)) 16px calc(24px + env(safe-area-inset-bottom)); }
+  h1 { font-size: 28px; margin: 4px 0 2px; }
+  .sub { color: #a7a7c4; margin-bottom: 14px; font-size: 14px; }
+  #status { background: #17172a; border: 1px solid #2a2a4a; border-radius: 14px; padding: 12px 14px;
+            font-size: 14px; margin-bottom: 14px; white-space: pre-wrap; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 16px; }
+  button, a.btn { font: inherit; border: 0; border-radius: 12px; padding: 12px 16px; cursor: pointer;
+                  background: linear-gradient(135deg, #7c3aed, #ec4899); color: #fff; font-weight: 600;
+                  text-decoration: none; display: inline-block; }
+  button.ghost, a.ghost { background: #23233d; color: #e6e6f5; }
+  button.on { background: linear-gradient(135deg, #059669, #10b981); }
+  .card { background: #141424; border: 1px solid #26264a; border-radius: 16px; padding: 14px; margin-bottom: 12px; }
+  .card h2 { margin: 0 0 2px; font-size: 20px; }
+  .engine { color: #a7a7c4; font-size: 13px; margin-bottom: 6px; }
+  .desc { color: #cfcfe6; font-size: 14px; margin-bottom: 10px; }
+  .note { color: #fbbf24; font-size: 13px; margin-bottom: 10px; }
+  .games { display: flex; flex-wrap: wrap; gap: 8px; }
+  .games button { background: #23233d; font-weight: 500; padding: 10px 12px; }
+  .games button:disabled { opacity: .45; }
+  #toast { position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); transform: translateX(-50%);
+           background: #23233d; border: 1px solid #3a3a66; color: #fff; padding: 10px 16px; border-radius: 999px;
+           opacity: 0; transition: opacity .25s; pointer-events: none; max-width: 92vw; text-align: center; }
+  #toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+<h1>🎮 Cloud Gaming</h1>
+<div class="sub">FREEHPGAMER does the work, your iPhone is the controller. Pick a game, then open the stream.</div>
+<div id="status">Checking the PC…</div>
+<div class="row">
+  <a class="btn" id="stream" href="#" target="_blank" rel="noopener">▶ Open stream</a>
+  <button class="ghost" id="gyro">🧭 Gyro: off</button>
+  <button class="ghost" id="calibrate" hidden>Calibrate gyro</button>
+  <button class="ghost" id="stop">⏹ Stop game</button>
+</div>
+<div id="cards"></div>
+<div id="toast"></div>
+<script>
+let catalog = null, present = {}, gyroWs = null, lastMotion = null;
+const $ = id => document.getElementById(id);
+function toast(msg) { const t = $("toast"); t.textContent = msg; t.classList.add("show");
+  clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), 2600); }
+
+async function load() {
+  catalog = await (await fetch("catalog.json")).json();
+  $("stream").href = catalog.pc.stream_url;
+  render();
+  refreshStatus();
+  setInterval(refreshStatus, 15000);
+}
+function render() {
+  $("cards").innerHTML = catalog.systems.map(s => `
+    <div class="card">
+      <h2>${s.icon} ${s.name}</h2>
+      <div class="engine">${s.engine} · ${s.status}</div>
+      <div class="desc">${s.desc}</div>
+      ${s.note ? `<div class="note">${s.note}</div>` : ""}
+      <div class="games">${s.games.map(g => {
+        const key = s.id + "/" + g.id;
+        const missing = g.path && present[key] === false;
+        return `<button data-system="${s.id}" data-game="${g.id}" ${missing ? "disabled" : ""}>
+          ${g.name}${missing ? " (copying…)" : ""}</button>`;
+      }).join("")}</div>
+    </div>`).join("");
+  document.querySelectorAll(".games button").forEach(b =>
+    b.onclick = () => launch(b.dataset.system, b.dataset.game));
+}
+async function refreshStatus() {
+  try {
+    const st = await (await fetch(catalog.pc.agent_url + "/status")).json();
+    present = {};
+    st.games.forEach(g => present[g.system + "/" + g.game] = g.present);
+    $("status").textContent =
+      `PC: ${st.gpu}\nStream server: ${st.moonlightweb ? "running" : "NOT running"} · ` +
+      `Running: ${st.running || "nothing"} · Gyro clients: ${st.gyro_clients}`;
+    render();
+  } catch (e) {
+    $("status").textContent = "PC agent unreachable — is FREEHPGAMER awake and on the tailnet?";
+  }
+}
+async function launch(system, game) {
+  toast("Launching…");
+  try {
+    const r = await (await fetch(catalog.pc.agent_url + "/launch", {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({system, game})})).json();
+    toast(r.ok ? "Launched — open the stream ▶" : ("Launch failed: " + r.error));
+  } catch (e) { toast("PC agent unreachable"); }
+  refreshStatus();
+}
+$("stop").onclick = async () => {
+  try {
+    const r = await (await fetch(catalog.pc.agent_url + "/stop", {method: "POST"})).json();
+    toast(r.killed.length ? "Stopped " + r.killed.join(", ") : "Nothing was running");
+  } catch (e) { toast("PC agent unreachable"); }
+  refreshStatus();
+};
+// Gyro: iPhone devicemotion -> PC agent WebSocket -> DSU for the emulators.
+$("gyro").onclick = async () => {
+  if (gyroWs) { gyroWs.close(); gyroWs = null; window.removeEventListener("devicemotion", onMotion);
+    $("gyro").textContent = "🧭 Gyro: off"; $("gyro").classList.remove("on"); $("calibrate").hidden = true; return; }
+  if (typeof DeviceMotionEvent !== "undefined" && DeviceMotionEvent.requestPermission) {
+    const res = await DeviceMotionEvent.requestPermission();
+    if (res !== "granted") { toast("Motion permission denied"); return; }
+  }
+  gyroWs = new WebSocket(catalog.pc.agent_url.replace("https://", "wss://") + "/gyro");
+  gyroWs.onopen = () => { $("gyro").textContent = "🧭 Gyro: on"; $("gyro").classList.add("on");
+    $("calibrate").hidden = false; toast("Gyro streaming to the PC"); };
+  gyroWs.onclose = () => { if (gyroWs) $("gyro").click(); };
+  window.addEventListener("devicemotion", onMotion);
+};
+let lastSent = 0;
+function onMotion(e) {
+  const now = performance.now();
+  if (now - lastSent < 16) return;  // ~60 Hz
+  lastSent = now;
+  const a = e.accelerationIncludingGravity || {}, r = e.rotationRate || {};
+  lastMotion = {ax: a.x || 0, ay: a.y || 0, az: a.z || 0,
+                gx: r.beta || 0, gy: r.gamma || 0, gz: r.alpha || 0};
+  if (gyroWs && gyroWs.readyState === 1) gyroWs.send(JSON.stringify(lastMotion));
+}
+$("calibrate").onclick = () => {
+  if (gyroWs && lastMotion) { gyroWs.send(JSON.stringify({...lastMotion, calibrate: true}));
+    toast("Gyro calibrated — hold still a second"); }
+};
+load();
+</script>
+</body>
+</html>

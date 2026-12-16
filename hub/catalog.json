@@ -1,0 +1,180 @@
+{
+ "pc": {
+  "agent_url": "https://freehpgamer.taile72a68.ts.net:8491",
+  "name": "FREEHPGAMER",
+  "stream_url": "https://freehpgamer.taile72a68.ts.net:8490/"
+ },
+ "systems": [
+  {
+   "desc": "Wii/GameCube games from ONEFIVE, streamed from the PC. Touch pad = GameCube pad; gyro bridge feeds Wii motion.",
+   "engine": "Dolphin",
+   "games": [
+    {
+     "id": "mkwii",
+     "name": "Mario Kart Wii (MKW-Fun)",
+     "path": "Y:\\CloudGaming\\Wii\\Copy of Mario Kart Wii - Wiimms MKW-Fun 2023-09.v1.usa [RMCE51].iso",
+     "size_bytes": 4699979776
+    },
+    {
+     "id": "nsmbw",
+     "name": "New Super Mario Bros. Wii",
+     "path": "Y:\\CloudGaming\\Wii\\Copy of New Super Mario Bros. Wii (USA) (En,Fr,Es) (Rev 2).wbfs",
+     "size_bytes": 369098752
+    },
+    {
+     "id": "wiisports",
+     "name": "Wii Sports + Resort",
+     "path": "Y:\\CloudGaming\\Wii\\Copy of Wii Sports + Wii Sports Resort (USA) (En,Fr,Es).iso",
+     "size_bytes": 4699979776
+    },
+    {
+     "id": "brawl",
+     "name": "Super Smash Bros. Brawl",
+     "path": "Y:\\CloudGaming\\Wii\\Copy of Super Smash Bros. Brawl [RSBE01].iso",
+     "size_bytes": 8174698496
+    },
+    {
+     "id": "skyward",
+     "name": "Zelda: Skyward Sword",
+     "path": "Y:\\CloudGaming\\Wii\\Legend of Zelda, The - Skyward Sword (Europe) (En,Fr,De,Es,It) (Rev 2).wbfs",
+     "size_bytes": 4378853376
+    }
+   ],
+   "icon": "🐬",
+   "id": "dolphin",
+   "name": "Wii & GameCube",
+   "status": "ready"
+  },
+  {
+   "desc": "Wii U games via Cemu. GamePad second screen shows in-stream; gyro bridge feeds motion.",
+   "engine": "Cemu 2.6",
+   "games": [
+    {
+     "id": "botw",
+     "name": "Zelda: Breath of the Wild (all DLC)",
+     "path": "Y:\\CloudGaming\\WiiU\\The Legend of Zelda - Breath of the Wild (all DLC).wua",
+     "size_bytes": 13660330872
+    },
+    {
+     "id": "smashu",
+     "name": "Super Smash Bros. for Wii U (all DLC)",
+     "path": "Y:\\CloudGaming\\WiiU\\Super Smash Bros.Wii U [all DLC].wua",
+     "size_bytes": 14363867696
+    }
+   ],
+   "icon": "🎮",
+   "id": "cemu",
+   "name": "Wii U",
+   "status": "ready"
+  },
+  {
+   "desc": "3DS games via Azahar, both screens stacked in the stream. Tap the bottom screen in touch mode.",
+   "engine": "Azahar",
+   "games": [
+    {
+     "id": "mk7",
+     "name": "Mario Kart 7",
+     "path": "Y:\\CloudGaming\\3DS\\Mario Kart 7 (USA) (En,Fr,Es) (Rev 1).3ds",
+     "size_bytes": 1073741824
+    },
+    {
+     "id": "oot3d",
+     "name": "Zelda: Ocarina of Time 3D",
+     "path": "Y:\\CloudGaming\\3DS\\Legend of Zelda, The - Ocarina of Time 3D (USA) (En,Fr,Es) (Rev 1).cci",
+     "size_bytes": 536870912
+    },
+    {
+     "id": "albw",
+     "name": "Zelda: A Link Between Worlds",
+     "path": "Y:\\CloudGaming\\3DS\\Legend of Zelda, The - A Link Between Worlds (USA) (En,Fr,Es).cci",
+     "size_bytes": 1073741824
+    },
+    {
+     "id": "sm3dl",
+     "name": "Super Mario 3D Land",
+     "path": "Y:\\CloudGaming\\3DS\\Super Mario 3D Land (USA) (En,Fr,Es) (Rev 1).cci",
+     "size_bytes": 536870912
+    },
+    {
+     "id": "nsmb2",
+     "name": "New Super Mario Bros. 2",
+     "path": "Y:\\CloudGaming\\3DS\\New Super Mario Bros. 2 (USA) (En,Fr,Es).cci",
+     "size_bytes": 536870912
+    },
+    {
+     "id": "smash3ds",
+     "name": "Super Smash Bros. for 3DS",
+     "path": "Y:\\CloudGaming\\3DS\\Super Smash Bros. for Nintendo 3DS (USA) (En,Fr,Es) (Rev 7).cci",
+     "size_bytes": 2147483648
+    }
+   ],
+   "icon": "🧊",
+   "id": "azahar",
+   "name": "Nintendo 3DS",
+   "status": "ready"
+  },
+  {
+   "desc": "PC games from Epic, streamed with the touch pad as an Xbox controller.",
+   "engine": "Epic Games Launcher",
+   "games": [
+    {
+     "id": "rocketleague",
+     "name": "Rocket League (install via Epic)",
+     "path": ""
+    }
+   ],
+   "icon": "🚀",
+   "id": "epic",
+   "name": "Rocket League & Epic",
+   "note": "Rocket League folder on Y: is an empty shell — game itself is not installed yet. Launch opens Epic so it can be installed to Y:.",
+   "status": "needs-install"
+  },
+  {
+   "desc": "A modern Android phone inside the PC, streamed to the iPhone — handy for service-desk testing.",
+   "engine": "BlueStacks 5",
+   "games": [
+    {
+     "id": "bluestacks",
+     "name": "BlueStacks Android",
+     "path": ""
+    }
+   ],
+   "icon": "🤖",
+   "id": "android",
+   "name": "Android (modern)",
+   "status": "ready"
+  },
+  {
+   "desc": "Gingerbread-era Android for legacy games, in a VM on the PC.",
+   "engine": "VirtualBox VM",
+   "games": [
+    {
+     "id": "gingerbread",
+     "name": "Legacy Android VM",
+     "path": ""
+    }
+   ],
+   "icon": "📟",
+   "id": "android-legacy",
+   "name": "Android 2.3.6 (legacy)",
+   "note": "Existing Android_X86_64 VirtualBox VM found powered off; its Android version still needs checking before this card goes live.",
+   "status": "planned"
+  },
+  {
+   "desc": "The whole FREEHPGAMER desktop in the browser — Steam Big Picture and everything else.",
+   "engine": "MoonlightWeb",
+   "games": [
+    {
+     "id": "desktop",
+     "name": "Desktop / Steam Big Picture",
+     "path": ""
+    }
+   ],
+   "icon": "🖥️",
+   "id": "desktop",
+   "name": "PC Desktop",
+   "status": "ready"
+  }
+ ],
+ "version": "1.0.0"
+}

@@ -1,0 +1,304 @@
+#!/usr/bin/env python3
+"""Cloud Gaming Fleet — PC agent (FREEHPGAMER).
+
+Tailnet-only HTTP/WebSocket agent:
+  GET  /status   processes, GPU, game files present, gyro clients
+  POST /launch   {"system": "dolphin", "game": "mkwii"}
+  POST /stop     kill the running emulator/game, release the GPU flag
+  WS   /gyro     iPhone devicemotion JSON -> DSU (Cemuhook) UDP for emulators
+
+GUI apps must run in the interactive desktop session, not SSH session 0,
+so launches go through a scheduled task ("CloudGamingLaunch") that runs
+launcher.ps1 in Owner's session. The agent only writes launch-request.json
+and starts the task.
+"""
+import base64
+import binascii
+import hashlib
+import json
+import os
+import socket
+import struct
+import subprocess
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
+CATALOG = json.load(open(os.path.join(ROOT, "catalog.json"), encoding="utf-8"))
+PORT = 8491
+DSU_PORT = 26760
+GPU_FLAG = r"C:\AI\gpu-busy.flag"
+REQUEST = os.path.join(ROOT, "launch-request.json")
+STATE = {"running": None, "since": None, "gyro_clients": 0, "gyro_packets": 0}
+
+LAUNCH = {
+    "dolphin": {"exe": r"C:\Users\Owner\Desktop\Dolphin-x64\Dolphin.exe",
+                "args": ["--batch", "--exec", "{path}"], "proc": "Dolphin"},
+    "cemu": {"exe": r"C:\Users\Owner\Desktop\Cemu_2.6\Cemu.exe",
+             "args": ["-g", "{path}", "-f"], "proc": "Cemu"},
+    "azahar": {"exe": r"C:\Program Files\Azahar\azahar.exe",
+               "args": ["{path}"], "proc": "azahar"},
+    "epic": {"exe": r"C:\Program Files\Epic Games\Launcher\Portal\Binaries\Win64\EpicGamesLauncher.exe",
+             "args": [], "proc": "EpicGamesLauncher"},
+    "android": {"exe": r"C:\Program Files\BlueStacks_nxt\HD-Player.exe",
+                "args": [], "proc": "HD-Player"},
+    "android-legacy": {"exe": r"C:\Program Files\Oracle\VirtualBox\VirtualBoxVM.exe",
+                       "args": ["--startvm", "Android_X86_64"], "proc": "VirtualBoxVM"},
+    "desktop": {"exe": r"C:\Program Files (x86)\Steam\Steam.exe",
+                "args": ["-bigpicture"], "proc": "steam"},
+}
+KILL = ["Dolphin", "Cemu", "azahar", "HD-Player", "VirtualBoxVM"]
+
+
+def find_game(system_id, game_id):
+    for system in CATALOG["systems"]:
+        if system["id"] == system_id:
+            for game in system["games"]:
+                if game["id"] == game_id:
+                    return system, game
+    return None, None
+
+
+def proc_running(name):
+    try:
+        out = subprocess.run(["tasklist", "/FI", f"IMAGENAME eq {name}.exe", "/NH"],
+                             capture_output=True, text=True, timeout=10).stdout
+        return name.lower() in out.lower()
+    except Exception:
+        return False
+
+
+def gpu_info():
+    try:
+        out = subprocess.run(
+            ["nvidia-smi", "--query-gpu=name,utilization.gpu,memory.used,memory.total",
+             "--format=csv,noheader"], capture_output=True, text=True, timeout=10).stdout.strip()
+        return out
+    except Exception as exc:
+        return f"unknown ({exc})"
+
+
+def status():
+    games = []
+    for system in CATALOG["systems"]:
+        for game in system["games"]:
+            path = game.get("path") or ""
+            size = os.path.getsize(path) if path and os.path.exists(path) else 0
+            expected = game.get("size_bytes") or 0
+            games.append({"system": system["id"], "game": game["id"],
+                          "present": bool(path) and size > 0 and size >= expected,
+                          "size": size, "expected": expected})
+    return {"ok": True, "version": CATALOG["version"], "gpu": gpu_info(),
+            "running": STATE["running"], "since": STATE["since"],
+            "gpu_flag": os.path.exists(GPU_FLAG),
+            "gyro_clients": STATE["gyro_clients"], "gyro_packets": STATE["gyro_packets"],
+            "moonlightweb": proc_running("MoonlightWeb"),
+            "sunshine": proc_running("sunshine"),
+            "games": games}
+
+
+def launch(system_id, game_id):
+    system, game = find_game(system_id, game_id)
+    if not system:
+        return {"ok": False, "error": f"unknown system/game {system_id}/{game_id}"}
+    spec = LAUNCH[system_id]
+    path = game.get("path") or ""
+    if path and (not os.path.exists(path)
+                 or os.path.getsize(path) < (game.get("size_bytes") or 0)):
+        return {"ok": False, "error": f"game file still copying to PC: {path}"}
+    if not os.path.exists(spec["exe"]):
+        return {"ok": False, "error": f"launcher exe missing: {spec['exe']}"}
+    args = [a.format(path=path) for a in spec["args"]]
+    with open(REQUEST, "w", encoding="utf-8") as fh:
+        json.dump({"exe": spec["exe"], "args": args, "system": system_id,
+                   "game": game_id, "at": time.time()}, fh)
+    os.makedirs(r"C:\AI", exist_ok=True)
+    with open(GPU_FLAG, "w") as fh:  # Folding@home watchdog yields the GPU
+        fh.write("cloud-gaming\n")
+    run = subprocess.run(["schtasks", "/run", "/tn", "CloudGamingLaunch"],
+                         capture_output=True, text=True, timeout=20)
+    if run.returncode != 0:
+        return {"ok": False, "error": f"scheduled task failed: {run.stdout} {run.stderr}"}
+    STATE["running"] = f"{system_id}/{game_id}"
+    STATE["since"] = time.time()
+    return {"ok": True, "launched": STATE["running"],
+            "note": "Give it a few seconds, then open the stream."}
+
+
+def stop():
+    killed = []
+    for name in KILL:
+        run = subprocess.run(["taskkill", "/IM", f"{name}.exe", "/F"],
+                             capture_output=True, text=True, timeout=15)
+        if run.returncode == 0:
+            killed.append(name)
+    try:
+        os.remove(GPU_FLAG)
+    except OSError:
+        pass
+    STATE["running"] = None
+    STATE["since"] = None
+    return {"ok": True, "killed": killed}
+
+
+# ---------------- DSU (Cemuhook) gyro bridge ----------------
+class DSU:
+    """Listens on UDP 26760 for emulator requests; streams motion data back."""
+
+    def __init__(self):
+        self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self.sock.bind(("0.0.0.0", DSU_PORT))
+        self.clients = {}  # addr -> last request time
+        self.counter = 0
+        self.lock = threading.Lock()
+        threading.Thread(target=self._listen, daemon=True).start()
+
+    def _listen(self):
+        while True:
+            try:
+                data, addr = self.sock.recvfrom(2048)
+            except OSError:
+                return
+            if len(data) >= 20 and data[:4] == b"DSUC":
+                with self.lock:
+                    self.clients[addr] = time.time()
+                    STATE["gyro_clients"] = len(self.clients)
+
+    def send_motion(self, ax, ay, az, gx, gy, gz):
+        """Accel in g, gyro in deg/s (phone axes remapped for landscape)."""
+        with self.lock:
+            now = time.time()
+            self.clients = {a: t for a, t in self.clients.items() if now - t < 10}
+            addrs = list(self.clients)
+            STATE["gyro_clients"] = len(addrs)
+        if not addrs:
+            return
+        self.counter += 1
+        payload = struct.pack("<I", 0x100002)          # data message
+        payload += bytes([0, 2, 2, 1])                  # slot, connected, full gyro, USB
+        payload += b"\x00\x11\x22\x33\x44\x55"          # MAC
+        payload += bytes([5, 1])                        # battery full, active
+        payload += struct.pack("<I", self.counter)
+        payload += bytes(4)                             # buttons1/2, PS, touch
+        payload += bytes([128, 128, 128, 128])          # sticks centered
+        payload += bytes(12)                            # analog dpad/buttons
+        payload += bytes(12)                            # two touch points (inactive)
+        payload += struct.pack("<Q", int(time.time() * 1_000_000))
+        payload += struct.pack("<fff", ax, ay, az)
+        payload += struct.pack("<fff", gx, gy, gz)
+        header = b"DSUS" + struct.pack("<HHI", 1001, len(payload), 0)
+        header += struct.pack("<I", 0xC10D6A11)         # server id
+        packet = header + payload
+        crc = binascii.crc32(packet) & 0xFFFFFFFF
+        packet = packet[:8] + struct.pack("<I", crc) + packet[12:]
+        for addr in addrs:
+            try:
+                self.sock.sendto(packet, addr)
+                STATE["gyro_packets"] += 1
+            except OSError:
+                pass
+
+
+DSU_BRIDGE = None  # created in main; tests import packet builder via class
+
+
+# ---------------- HTTP + minimal WebSocket ----------------
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def _json(self, obj, code=200):
+        body = json.dumps(obj).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_OPTIONS(self):
+        self.send_response(204)
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Methods", "GET,POST,OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.end_headers()
+
+    def do_GET(self):
+        if self.path == "/status":
+            self._json(status())
+        elif self.path == "/gyro" and self.headers.get("Upgrade", "").lower() == "websocket":
+            self._gyro_ws()
+        else:
+            self._json({"ok": False, "error": "not found"}, 404)
+
+    def do_POST(self):
+        length = int(self.headers.get("Content-Length") or 0)
+        try:
+            body = json.loads(self.rfile.read(length) or b"{}")
+        except ValueError:
+            body = {}
+        if self.path == "/launch":
+            self._json(launch(body.get("system", ""), body.get("game", "")))
+        elif self.path == "/stop":
+            self._json(stop())
+        else:
+            self._json({"ok": False, "error": "not found"}, 404)
+
+    def _gyro_ws(self):
+        key = self.headers.get("Sec-WebSocket-Key", "")
+        accept = base64.b64encode(hashlib.sha1(
+            (key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest()).decode()
+        self.send_response(101)
+        self.send_header("Upgrade", "websocket")
+        self.send_header("Connection", "Upgrade")
+        self.send_header("Sec-WebSocket-Accept", accept)
+        self.end_headers()
+        bias = {"gx": 0.0, "gy": 0.0, "gz": 0.0}
+        while True:
+            frame = self._read_frame()
+            if frame is None:
+                return
+            try:
+                msg = json.loads(frame)
+            except ValueError:
+                continue
+            if msg.get("calibrate"):
+                bias = {"gx": msg.get("gx", 0), "gy": msg.get("gy", 0), "gz": msg.get("gz", 0)}
+                continue
+            if DSU_BRIDGE:
+                # Phone portrait axes -> controller axes, landscape play.
+                # Sign/order tuning happens live per emulator; see README.
+                DSU_BRIDGE.send_motion(
+                    msg.get("ax", 0) / 9.81, msg.get("az", 0) / 9.81, -msg.get("ay", 0) / 9.81,
+                    msg.get("gx", 0) - bias["gx"], msg.get("gz", 0) - bias["gz"],
+                    -(msg.get("gy", 0) - bias["gy"]))
+
+    def _read_frame(self):
+        head = self.rfile.read(2)
+        if len(head) < 2:
+            return None
+        opcode = head[0] & 0x0F
+        masked = head[1] & 0x80
+        length = head[1] & 0x7F
+        if length == 126:
+            length = struct.unpack(">H", self.rfile.read(2))[0]
+        elif length == 127:
+            length = struct.unpack(">Q", self.rfile.read(8))[0]
+        mask = self.rfile.read(4) if masked else b"\x00" * 4
+        payload = bytearray(self.rfile.read(length))
+        for i in range(len(payload)):
+            payload[i] ^= mask[i % 4]
+        if opcode == 8:  # close
+            return None
+        if opcode == 9:  # ping -> pong
+            self.wfile.write(bytes([0x8A, 0]))
+            return self._read_frame()
+        return payload.decode("utf-8", "replace")
+
+
+if __name__ == "__main__":
+    DSU_BRIDGE = DSU()
+    print(f"cloud-gaming agent on 127.0.0.1:{PORT}, DSU udp/{DSU_PORT}", flush=True)
+    ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()

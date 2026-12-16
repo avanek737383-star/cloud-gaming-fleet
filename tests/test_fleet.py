@@ -100,6 +100,21 @@ def test_mario_kart_8_in_all_catalog_copies():
     assert mk8["size_bytes"] == 7097024
 
 
+def test_android_is_real_google_image():
+    import agent
+    catalog = json.load(open(os.path.join(ROOT, "catalog.json"), encoding="utf-8"))
+    android = next(s for s in catalog["systems"] if s["id"] == "android")
+    assert android["engine"] == "Official Android Emulator"
+    assert [g["id"] for g in android["games"]] == ["android16", "bluestacks"]
+    assert agent.LAUNCH["android"]["exe"].endswith("android-launch.cmd")
+    assert "BlueStacks" in agent.LAUNCH["android/bluestacks"]["exe"]
+    assert "qemu-system-x86_64" in agent.KILL
+    wrapper = open(os.path.join(ROOT, "pc-agent", "android-launch.cmd"),
+                   encoding="utf-8").read()
+    assert "-avd AndrewAndroid" in wrapper
+    assert r"Y:\Android\avd" in wrapper
+
+
 if __name__ == "__main__":
     test_catalog_systems()
     test_dsu_packet_shape()
@@ -107,4 +122,5 @@ if __name__ == "__main__":
     test_hub_action_buttons_full_width()
     test_hub_game_buttons_centered_and_auto_theme()
     test_mario_kart_8_in_all_catalog_copies()
-    print("6/6 pass")
+    test_android_is_real_google_image()
+    print("7/7 pass")

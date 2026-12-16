@@ -41,14 +41,17 @@ LAUNCH = {
                "args": ["{path}"], "proc": "azahar"},
     "epic": {"exe": r"C:\Program Files\Epic Games\Launcher\Portal\Binaries\Win64\EpicGamesLauncher.exe",
              "args": [], "proc": "EpicGamesLauncher"},
-    "android": {"exe": r"C:\Program Files\BlueStacks_nxt\HD-Player.exe",
+    "android": {"exe": r"C:\AI\cloud-gaming-fleet\android-launch.cmd",
+                "args": [], "proc": "qemu-system-x86_64"},
+    "android/bluestacks": {"exe": r"C:\Program Files\BlueStacks_nxt\HD-Player.exe",
                 "args": [], "proc": "HD-Player"},
     "android-legacy": {"exe": r"C:\Program Files\Oracle\VirtualBox\VirtualBoxVM.exe",
                        "args": ["--startvm", "Android_X86_64"], "proc": "VirtualBoxVM"},
     "desktop": {"exe": r"C:\Program Files (x86)\Steam\Steam.exe",
                 "args": ["-bigpicture"], "proc": "steam"},
 }
-KILL = ["Dolphin", "Cemu", "azahar", "HD-Player", "VirtualBoxVM"]
+KILL = ["Dolphin", "Cemu", "azahar", "HD-Player", "VirtualBoxVM",
+        "qemu-system-x86_64", "emulator"]
 
 
 def find_game(system_id, game_id):
@@ -102,7 +105,7 @@ def launch(system_id, game_id):
     system, game = find_game(system_id, game_id)
     if not system:
         return {"ok": False, "error": f"unknown system/game {system_id}/{game_id}"}
-    spec = LAUNCH[system_id]
+    spec = LAUNCH.get(f"{system_id}/{game_id}", LAUNCH[system_id])
     path = game.get("path") or ""
     if path and (not os.path.exists(path)
                  or os.path.getsize(path) < (game.get("size_bytes") or 0)):

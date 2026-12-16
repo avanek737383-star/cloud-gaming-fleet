@@ -136,19 +136,25 @@
    "status": "needs-install"
   },
   {
-   "desc": "A modern Android phone inside the PC, streamed to the iPhone — handy for service-desk testing.",
-   "engine": "BlueStacks 5",
+   "desc": "A real Android 16 phone inside the PC — Google’s own Play Store image, streamed to the iPhone. Handy for service-desk testing.",
+   "engine": "Official Android Emulator",
    "games": [
     {
+     "id": "android16",
+     "name": "Android 16 (real Google image)",
+     "path": ""
+    },
+    {
      "id": "bluestacks",
-     "name": "BlueStacks Android",
+     "name": "BlueStacks (fallback)",
      "path": ""
     }
    ],
    "icon": "🤖",
    "id": "android",
    "name": "Android (modern)",
-   "status": "ready"
+   "status": "ready",
+   "note": "First launch finishes Android setup/sign-in in the stream. BlueStacks is kept only as a fallback for games that dislike the real image."
   },
   {
    "desc": "Gingerbread-era Android for legacy games, in a VM on the PC.",
@@ -182,5 +188,5 @@
    "status": "ready"
   }
  ],
- "version": "1.0.4"
+ "version": "1.0.5"
 }

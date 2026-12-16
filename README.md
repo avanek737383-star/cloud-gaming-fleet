@@ -35,11 +35,19 @@ and are copied to `Y:\CloudGaming\` on the PC.
 | Wii U | Cemu 2.6 | BOTW/Smash .wua + Mario Kart 8 (loose format, update/DLC in mlc) |
 | Nintendo 3DS | Azahar 2127.1.1 | Installed; 3DS library copying to PC |
 | Rocket League & Epic | Epic Launcher | Launcher present; Rocket League not installed yet (empty Y: folder) |
-| Android (modern) | BlueStacks 5 | Installed (Tiramisu64 instance) |
+| Android (modern) | Official Android Emulator | Android 16 / API 36 Google Play x86_64 image (AVD AndrewAndroid on Y:\\Android, Pixel 7 Pro profile, 4 GB RAM, 16 GB data, host GPU, WHPX accel); boot-verified headless Dec 16, 2026 (Play Store + GMS present, arm64 translation listed). BlueStacks kept as fallback button only. |
 | Android 2.3.6 | VirtualBox | Existing Android_X86_64 VM found powered off; version TBD |
 | PC Desktop | MoonlightWeb/Steam | Live |
 
 ## Version
+
+1.0.5 — Dec 16, 2026. Modern Android is real Android now, per Andrew:
+BlueStacks demoted to a fallback button; the main button launches
+Google's official emulator with the Android 16 (API 36) Play Store
+x86_64 image, SDK/AVD on Y:\Android (C: nearly full), WHPX accel,
+host GPU. Headless boot verified (sys.boot_completed, Play Store +
+GMS present, abilist includes arm64-v8a). First GUI launch finishes
+Android setup/sign-in in the stream.
 
 1.0.4 — Dec 16, 2026. MoonlightWeb blank-page fix: its web UI is
 187 modules / 4.6 MB served uncompressed with no-cache, so a phone

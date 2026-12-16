@@ -105,9 +105,10 @@ def test_android_is_real_google_image():
     catalog = json.load(open(os.path.join(ROOT, "catalog.json"), encoding="utf-8"))
     android = next(s for s in catalog["systems"] if s["id"] == "android")
     assert android["engine"] == "Official Android Emulator"
-    assert [g["id"] for g in android["games"]] == ["android16", "bluestacks"]
+    assert [g["id"] for g in android["games"]] == ["android16"]
     assert agent.LAUNCH["android"]["exe"].endswith("android-launch.cmd")
-    assert "BlueStacks" in agent.LAUNCH["android/bluestacks"]["exe"]
+    assert "android/bluestacks" not in agent.LAUNCH
+    assert "HD-Player" not in agent.KILL
     assert "qemu-system-x86_64" in agent.KILL
     wrapper = open(os.path.join(ROOT, "pc-agent", "android-launch.cmd"),
                    encoding="utf-8").read()

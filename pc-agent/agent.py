@@ -43,14 +43,12 @@ LAUNCH = {
              "args": [], "proc": "EpicGamesLauncher"},
     "android": {"exe": r"C:\AI\cloud-gaming-fleet\android-launch.cmd",
                 "args": [], "proc": "qemu-system-x86_64"},
-    "android/bluestacks": {"exe": r"C:\Program Files\BlueStacks_nxt\HD-Player.exe",
-                "args": [], "proc": "HD-Player"},
     "android-legacy": {"exe": r"C:\Program Files\Oracle\VirtualBox\VirtualBoxVM.exe",
                        "args": ["--startvm", "Android_X86_64"], "proc": "VirtualBoxVM"},
     "desktop": {"exe": r"C:\Program Files (x86)\Steam\Steam.exe",
                 "args": ["-bigpicture"], "proc": "steam"},
 }
-KILL = ["Dolphin", "Cemu", "azahar", "HD-Player", "VirtualBoxVM",
+KILL = ["Dolphin", "Cemu", "azahar", "VirtualBoxVM",
         "qemu-system-x86_64", "emulator"]
 
 

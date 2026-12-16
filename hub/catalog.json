@@ -143,18 +143,13 @@
      "id": "android16",
      "name": "Android 16 (real Google image)",
      "path": ""
-    },
-    {
-     "id": "bluestacks",
-     "name": "BlueStacks (fallback)",
-     "path": ""
     }
    ],
    "icon": "🤖",
    "id": "android",
    "name": "Android (modern)",
    "status": "ready",
-   "note": "First launch finishes Android setup/sign-in in the stream. BlueStacks is kept only as a fallback for games that dislike the real image."
+   "note": "First launch finishes Android setup/sign-in in the stream."
   },
   {
    "desc": "Gingerbread-era Android for legacy games, in a VM on the PC.",
@@ -188,5 +183,5 @@
    "status": "ready"
   }
  ],
- "version": "1.0.5"
+ "version": "1.0.6"
 }

@@ -55,8 +55,21 @@ def test_launch_specs_cover_catalog():
         assert system["id"] in agent.LAUNCH, system["id"]
 
 
+def test_hub_action_buttons_full_width():
+    html = open(os.path.join(ROOT, "hub", "index.html"), encoding="utf-8").read()
+    # Portrait: the four action buttons stack one per line, full width.
+    assert ".row { display: grid; grid-template-columns: 1fr;" in html
+    assert ".row > button, .row > a.btn { width: 100%;" in html
+    # Landscape: the same four buttons become a 2x2 grid.
+    assert "@media (orientation: landscape)" in html
+    assert ".row { grid-template-columns: 1fr 1fr; }" in html
+    for label in ("Open stream", "Gyro:", "Calibrate gyro", "Stop game"):
+        assert label in html, label
+
+
 if __name__ == "__main__":
     test_catalog_systems()
     test_dsu_packet_shape()
     test_launch_specs_cover_catalog()
-    print("3/3 pass")
+    test_hub_action_buttons_full_width()
+    print("4/4 pass")

@@ -41,5 +41,9 @@ and are copied to `Y:\CloudGaming\` on the PC.
 
 ## Version
 
+1.0.1 — Dec 16, 2026. Hub action buttons (Open stream / Gyro /
+Calibrate gyro / Stop game) are one full-width button per line in
+portrait and a 2x2 grid in landscape, per Andrew's phone screenshot.
+
 1.0.0 — Dec 15, 2026. First end-to-end proof: New Super Mario Bros. Wii
 launched from the hub API into Dolphin in the interactive session.

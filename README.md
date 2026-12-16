@@ -41,6 +41,14 @@ and are copied to `Y:\CloudGaming\` on the PC.
 
 ## Version
 
+1.0.4 — Dec 16, 2026. MoonlightWeb blank-page fix: its web UI is
+187 modules / 4.6 MB served uncompressed with no-cache, so a phone
+first load sat on a blank grid. A local Caddy proxy on the PC
+(pc-agent/moonlight-proxy/Caddyfile, scheduled task
+MoonlightWebProxy, 127.0.0.1:8492) gzips and caches static assets
+for an hour; Tailscale Serve :8490 points at it. Login render
+~20s+ -> 3.8s in headless Firefox.
+
 1.0.3 — Dec 16, 2026. Mario Kart 8 joins the Wii U card. Andrew
 remembered it was loose multi-folder files, not one .wua: base game +
 v64 update + DLC extracted on the PC, update/DLC installed into

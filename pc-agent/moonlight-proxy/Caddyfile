@@ -1,0 +1,37 @@
+{
+	auto_https off
+	admin off
+}
+
+# MoonlightWeb stream proxy (Dec 16, 2026): MoonlightWeb 0.5.0 serves its
+# 187-module / 4.6 MB web UI uncompressed with Cache-Control: no-cache, so a
+# phone first load sits on a blank grid for ~30s. This local proxy gzips and
+# lets static assets cache for an hour; API/WebSocket pass through untouched.
+# Upstream is MoonlightWeb HTTPS on localhost (self-signed). Tailscale Serve
+# :8490 points here instead of directly at MoonlightWeb :443.
+:8492 {
+	bind 127.0.0.1
+	encode gzip
+
+	@static path /js/* /css/* /assets/* /locales/*
+	handle @static {
+		reverse_proxy https://127.0.0.1:443 {
+			transport http {
+				tls_insecure_skip_verify
+				versions 1.1
+			}
+			header_up Host {hostport}
+			header_down Cache-Control "public, max-age=3600, stale-while-revalidate=86400"
+		}
+	}
+
+	handle {
+		reverse_proxy https://127.0.0.1:443 {
+			transport http {
+				tls_insecure_skip_verify
+				versions 1.1
+			}
+			header_up Host {hostport}
+		}
+	}
+}

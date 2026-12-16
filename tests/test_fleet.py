@@ -67,9 +67,24 @@ def test_hub_action_buttons_full_width():
         assert label in html, label
 
 
+def test_hub_game_buttons_centered_and_auto_theme():
+    html = open(os.path.join(ROOT, "hub", "index.html"), encoding="utf-8").read()
+    # Game buttons stretch to fill their card with the label centered.
+    assert ".games { display: grid; grid-template-columns: 1fr;" in html
+    assert "width: 100%; text-align: center; }" in html
+    # Automatic light/dark follows the phone appearance.
+    assert "color-scheme: light dark;" in html
+    assert "@media (prefers-color-scheme: light)" in html
+    assert 'media="(prefers-color-scheme: light)"' in html
+    assert 'media="(prefers-color-scheme: dark)"' in html
+    # No hard-coded dark page background left outside the variables.
+    assert "background: var(--bg); color: var(--text);" in html
+
+
 if __name__ == "__main__":
     test_catalog_systems()
     test_dsu_packet_shape()
     test_launch_specs_cover_catalog()
     test_hub_action_buttons_full_width()
-    print("4/4 pass")
+    test_hub_game_buttons_centered_and_auto_theme()
+    print("5/5 pass")

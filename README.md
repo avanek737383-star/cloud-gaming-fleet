@@ -41,6 +41,10 @@ and are copied to `Y:\CloudGaming\` on the PC.
 
 ## Version
 
+1.0.2 — Dec 16, 2026. Game buttons stretch to fill their card with
+centered labels, and the hub follows the phone's automatic
+light/dark appearance (prefers-color-scheme), per Andrew.
+
 1.0.1 — Dec 16, 2026. Hub action buttons (Open stream / Gyro /
 Calibrate gyro / Stop game) are one full-width button per line in
 portrait and a 2x2 grid in landscape, per Andrew's phone screenshot.

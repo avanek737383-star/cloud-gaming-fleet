@@ -3,15 +3,32 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#f4f4fa">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0b0b14">
 <title>🎮 Cloud Gaming</title>
 <style>
-  :root { color-scheme: dark; }
+  /* Automatic light/dark: follows the phone's appearance setting. */
+  :root {
+    color-scheme: light dark;
+    --bg: #0b0b14; --text: #f2f2fa; --muted: #a7a7c4; --desc: #cfcfe6;
+    --surface: #17172a; --card: #141424; --border: #26264a; --status-border: #2a2a4a;
+    --btn-bg: #23233d; --btn-text: #e6e6f5; --note: #fbbf24;
+    --toast-bg: #23233d; --toast-border: #3a3a66; --toast-text: #fff;
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      --bg: #f4f4fa; --text: #17172a; --muted: #5c5c78; --desc: #33334d;
+      --surface: #ffffff; --card: #ffffff; --border: #d8d8ea; --status-border: #d8d8ea;
+      --btn-bg: #ececf6; --btn-text: #23233d; --note: #b45309;
+      --toast-bg: #ffffff; --toast-border: #c9c9e2; --toast-text: #17172a;
+    }
+  }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-  body { margin: 0; font-family: -apple-system, system-ui, sans-serif; background: #0b0b14; color: #f2f2fa;
+  body { margin: 0; font-family: -apple-system, system-ui, sans-serif; background: var(--bg); color: var(--text);
          padding: max(16px, env(safe-area-inset-top)) 16px calc(24px + env(safe-area-inset-bottom)); }
   h1 { font-size: 28px; margin: 4px 0 2px; }
-  .sub { color: #a7a7c4; margin-bottom: 14px; font-size: 14px; }
-  #status { background: #17172a; border: 1px solid #2a2a4a; border-radius: 14px; padding: 12px 14px;
+  .sub { color: var(--muted); margin-bottom: 14px; font-size: 14px; }
+  #status { background: var(--surface); border: 1px solid var(--status-border); border-radius: 14px; padding: 12px 14px;
             font-size: 14px; margin-bottom: 14px; white-space: pre-wrap; }
   /* Action buttons: portrait = one full-width button per line, edge to
      edge with the status/card column; landscape = 2x2 grid. */
@@ -23,18 +40,20 @@
   button, a.btn { font: inherit; border: 0; border-radius: 12px; padding: 12px 16px; cursor: pointer;
                   background: linear-gradient(135deg, #7c3aed, #ec4899); color: #fff; font-weight: 600;
                   text-decoration: none; display: inline-block; }
-  button.ghost, a.ghost { background: #23233d; color: #e6e6f5; }
+  button.ghost, a.ghost { background: var(--btn-bg); color: var(--btn-text); }
   button.on { background: linear-gradient(135deg, #059669, #10b981); }
-  .card { background: #141424; border: 1px solid #26264a; border-radius: 16px; padding: 14px; margin-bottom: 12px; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 14px; margin-bottom: 12px; }
   .card h2 { margin: 0 0 2px; font-size: 20px; }
-  .engine { color: #a7a7c4; font-size: 13px; margin-bottom: 6px; }
-  .desc { color: #cfcfe6; font-size: 14px; margin-bottom: 10px; }
-  .note { color: #fbbf24; font-size: 13px; margin-bottom: 10px; }
-  .games { display: flex; flex-wrap: wrap; gap: 8px; }
-  .games button { background: #23233d; font-weight: 500; padding: 10px 12px; }
+  .engine { color: var(--muted); font-size: 13px; margin-bottom: 6px; }
+  .desc { color: var(--desc); font-size: 14px; margin-bottom: 10px; }
+  .note { color: var(--note); font-size: 13px; margin-bottom: 10px; }
+  /* Game buttons: stretched to fill their card, label centered. */
+  .games { display: grid; grid-template-columns: 1fr; gap: 8px; }
+  .games button { background: var(--btn-bg); color: var(--btn-text); font-weight: 500;
+                  padding: 10px 12px; width: 100%; text-align: center; }
   .games button:disabled { opacity: .45; }
   #toast { position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); transform: translateX(-50%);
-           background: #23233d; border: 1px solid #3a3a66; color: #fff; padding: 10px 16px; border-radius: 999px;
+           background: var(--toast-bg); border: 1px solid var(--toast-border); color: var(--toast-text); padding: 10px 16px; border-radius: 999px;
            opacity: 0; transition: opacity .25s; pointer-events: none; max-width: 92vw; text-align: center; }
   #toast.show { opacity: 1; }
 </style>

@@ -148,24 +148,25 @@
    "icon": "🤖",
    "id": "android",
    "name": "Android (modern)",
-   "status": "ready",
-   "note": "First launch finishes Android setup/sign-in in the stream."
+   "note": "First launch finishes Android setup/sign-in in the stream.",
+   "status": "ready"
   },
   {
-   "desc": "Gingerbread-era Android for legacy games, in a VM on the PC.",
+   "desc": "Gingerbread-era Android for legacy games — archived Android-x86 2.3 VM ISO, installed to a VirtualBox disk on the PC.",
    "engine": "VirtualBox VM",
    "games": [
     {
      "id": "gingerbread",
-     "name": "Legacy Android VM",
-     "path": ""
+     "name": "Android 2.3 Gingerbread",
+     "path": "Y:\\Android\\legacy\\Android-2.3-Legacy\\disk.vdi",
+     "size_bytes": 0
     }
    ],
    "icon": "📟",
    "id": "android-legacy",
-   "name": "Android 2.3.6 (legacy)",
-   "note": "Existing Android_X86_64 VirtualBox VM found powered off; its Android version still needs checking before this card goes live.",
-   "status": "planned"
+   "name": "Android 2.3 (legacy)",
+   "note": "Installed and boot-verified to the Gingerbread home screen Dec 16, 2026. Hot Pursuit is the next goal.",
+   "status": "ready"
   },
   {
    "desc": "The whole FREEHPGAMER desktop in the browser — Steam Big Picture and everything else.",
@@ -183,5 +184,5 @@
    "status": "ready"
   }
  ],
- "version": "1.0.7"
+ "version": "1.0.8"
 }

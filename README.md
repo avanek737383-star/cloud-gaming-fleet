@@ -44,10 +44,23 @@ and are copied to `Y:\CloudGaming\` on the PC.
 | Nintendo 3DS | Azahar 2127.1.1 | Installed; 3DS library copying to PC |
 | Rocket League & Epic | Epic Launcher | Launcher present; Rocket League not installed yet (empty Y: folder) |
 | Android (modern) | Official Android Emulator | Android 16 / API 36 Google Play x86_64 image (AVD AndrewAndroid on Y:\\Android, Pixel 7 Pro profile, 4 GB RAM, 16 GB data, host GPU, WHPX accel); boot-verified headless Dec 16, 2026 (Play Store + GMS present, arm64 translation listed). |
-| Android 2.3.6 | VirtualBox | Existing Android_X86_64 VM found powered off; version TBD |
+| Android 2.3 (legacy) | VirtualBox | Archived Android-x86 2.3 VM ISO (Internet Archive) installed to Y:\\Android\\legacy\\Android-2.3-Legacy (4 GB disk, 2 GB fake SD, GRUB, read-write /system); boot-verified to the Gingerbread home screen Dec 16, 2026. Hot Pursuit next. |
 | PC Desktop | MoonlightWeb/Steam | Live |
 
 ## Version
+
+1.0.8 — Dec 16, 2026. Legacy Android is real and installed, and the
+stream page shows a loading percentage, per Andrew. The old
+Android_X86_64 VirtualBox VM was deleted at his word; Google still
+serves an official API 10 (2.3.7) x86 image, but the modern emulator
+cannot boot it (zygote restart loop), so legacy uses the archived
+Android-x86 2.3 VM ISO from the Internet Archive, installed to a
+VirtualBox disk on Y: (boot-verified to the Gingerbread home
+screen). The MoonlightWeb frontend gains a loading overlay
+(pc-agent/moonlight-proxy/loading-overlay.js, re-applied after
+MoonlightWeb updates by apply-loading-overlay.ps1): a real percent
+from loaded resources, capped at 95% until the stream UI renders,
+then 100% and it fades away; an honest still-loading message at 30s.
 
 1.0.7 — Dec 16, 2026. One tap into the stream, no PIN, per Andrew:
 hub game buttons open the MoonlightWeb `#go=` app link for Display 1

@@ -44,7 +44,7 @@ LAUNCH = {
     "android": {"exe": r"C:\AI\cloud-gaming-fleet\android-launch.cmd",
                 "args": [], "proc": "qemu-system-x86_64"},
     "android-legacy": {"exe": r"C:\Program Files\Oracle\VirtualBox\VirtualBoxVM.exe",
-                       "args": ["--startvm", "Android_X86_64"], "proc": "VirtualBoxVM"},
+                       "args": ["--startvm", "Android-2.3-Legacy"], "proc": "VirtualBoxVM"},
     "desktop": {"exe": r"C:\Program Files (x86)\Steam\Steam.exe",
                 "args": ["-bigpicture"], "proc": "steam"},
 }

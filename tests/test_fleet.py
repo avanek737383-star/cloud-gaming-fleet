@@ -140,6 +140,26 @@ def test_stream_auto_launch_no_pin():
     assert "mw_session=$session" in mint
 
 
+
+def test_legacy_android_and_loading_overlay():
+    import agent
+    catalog = json.load(open(os.path.join(ROOT, "catalog.json"), encoding="utf-8"))
+    legacy = next(s for s in catalog["systems"] if s["id"] == "android-legacy")
+    assert legacy["status"] == "ready"
+    assert legacy["name"] == "Android 2.3 (legacy)"
+    assert legacy["games"][0]["path"].endswith(r"Android-2.3-Legacy\disk.vdi")
+    assert agent.LAUNCH["android-legacy"]["args"] == ["--startvm", "Android-2.3-Legacy"]
+    assert "VirtualBoxVM" in agent.KILL
+    overlay = open(os.path.join(ROOT, "pc-agent", "moonlight-proxy",
+                                "loading-overlay.js"), encoding="utf-8").read()
+    assert "Loading stream" in overlay and "95" in overlay
+    assert "PerformanceObserver" in overlay and "main-content" in overlay
+    assert "Still loading" in overlay  # honest timeout, no fake percent forever
+    apply = open(os.path.join(ROOT, "pc-agent", "moonlight-proxy",
+                              "apply-loading-overlay.ps1"), encoding="utf-8").read()
+    assert "fleet-loading.js" in apply and "bak-fleet-loading" in apply
+
+
 if __name__ == "__main__":
     test_catalog_systems()
     test_dsu_packet_shape()
@@ -149,4 +169,5 @@ if __name__ == "__main__":
     test_mario_kart_8_in_all_catalog_copies()
     test_android_is_real_google_image()
     test_stream_auto_launch_no_pin()
-    print("8/8 pass")
+    test_legacy_android_and_loading_overlay()
+    print("9/9 pass")

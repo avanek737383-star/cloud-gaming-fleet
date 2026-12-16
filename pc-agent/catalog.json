@@ -2,7 +2,7 @@
  "pc": {
   "agent_url": "https://freehpgamer.taile72a68.ts.net:8491",
   "name": "FREEHPGAMER",
-  "stream_url": "https://freehpgamer.taile72a68.ts.net:8490/"
+  "stream_url": "https://freehpgamer.taile72a68.ts.net:8490/#go=Q2I94YnTIB"
  },
  "systems": [
   {
@@ -183,5 +183,5 @@
    "status": "ready"
   }
  ],
- "version": "1.0.6"
+ "version": "1.0.7"
 }

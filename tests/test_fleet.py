@@ -116,6 +116,30 @@ def test_android_is_real_google_image():
     assert r"Y:\Android\avd" in wrapper
 
 
+def test_stream_auto_launch_no_pin():
+    # One tap: hub opens the MoonlightWeb #go= app link for Display 1
+    # and launches the game; no PIN (proxy injects a minted session).
+    catalog = json.load(open(os.path.join(ROOT, "catalog.json"), encoding="utf-8"))
+    assert catalog["pc"]["stream_url"].endswith("/#go=Q2I94YnTIB")
+    html = open(os.path.join(ROOT, "hub", "index.html"), encoding="utf-8").read()
+    assert 'window.open(catalog.pc.stream_url, "_blank")' in html
+    assert "pairing PIN" not in html
+    assert "no PIN, Tailscale is the gate" in html
+    caddy = open(os.path.join(ROOT, "pc-agent", "moonlight-proxy", "Caddyfile"),
+                 encoding="utf-8").read()
+    assert caddy.count("import C:/AI/cloud-gaming-fleet/moonlight-proxy/session.caddy") == 2
+    assert "@logout path /api/auth/logout" in caddy
+    assert "header_up -X-MW-Admin-Key" in caddy
+    assert "@adminkey path /api/admin/token" in caddy
+    assert "@adminwrite" in caddy
+    mint = open(os.path.join(ROOT, "pc-agent", "moonlight-proxy",
+                             "mint-session.ps1"), encoding="utf-8").read()
+    assert "api/admin/pin/generate" in mint
+    assert "api/auth/validate" in mint
+    # The session token itself must never be in the repo.
+    assert "mw_session=$session" in mint
+
+
 if __name__ == "__main__":
     test_catalog_systems()
     test_dsu_packet_shape()
@@ -124,4 +148,5 @@ if __name__ == "__main__":
     test_hub_game_buttons_centered_and_auto_theme()
     test_mario_kart_8_in_all_catalog_copies()
     test_android_is_real_google_image()
-    print("7/7 pass")
+    test_stream_auto_launch_no_pin()
+    print("8/8 pass")

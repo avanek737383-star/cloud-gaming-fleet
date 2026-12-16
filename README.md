@@ -19,9 +19,17 @@ and are copied to `Y:\CloudGaming\` on the PC.
   `C:\AI\gpu-busy.flag` so Folding@home yields the GPU; stopping clears it.
 - **Stream** — MoonlightWeb 0.5.0 on the PC (native capture/NVENC/WebRTC,
   built-in on-screen controller), reached at
-  `https://freehpgamer.taile72a68.ts.net:8490/` (Tailscale Serve proxying
-  its local HTTPS, so the page is a real secure context). Internet link
-  stays OFF; tailnet only. Sunshine is also installed as a fallback host.
+  `https://freehpgamer.taile72a68.ts.net:8490/#go=Q2I94YnTIB` — the
+  `#go=` app link MoonlightWeb minted for Display 1 (the desktop games
+  launch on; the Virtual Display card is a separate empty screen, and
+  the NOT PAIRED box is the Sunshine fallback host). Tapping a game in
+  the hub opens that link in a new tab and launches the game, so one
+  tap lands in the stream; the hub tab stays alive behind it for gyro.
+  No PIN: Tailscale Serve is the gate, and the local Caddy proxy
+  injects a minted streaming session (pc-agent/moonlight-proxy/
+  mint-session.ps1; session.caddy stays on the PC, never committed;
+  monthly MoonlightWebSessionRefresh task re-mints before the ~90-day
+  session lapses). Internet link stays OFF; tailnet only.
 - **Gyro bridge** — hub page sends iPhone `devicemotion` over a WebSocket
   to the agent, which re-emits it as DSU (Cemuhook protocol, UDP 26760)
   for Cemu/Azahar/Dolphin motion. Axis signs may need live tuning per
@@ -40,6 +48,16 @@ and are copied to `Y:\CloudGaming\` on the PC.
 | PC Desktop | MoonlightWeb/Steam | Live |
 
 ## Version
+
+1.0.7 — Dec 16, 2026. One tap into the stream, no PIN, per Andrew:
+hub game buttons open the MoonlightWeb `#go=` app link for Display 1
+in a new tab and launch the game into that desktop, instead of
+launch-then-open-stream-then-PIN-then-pick-a-display. Clearing the
+PIN does not open MoonlightWeb access, so the Caddy proxy injects a
+minted long-lived streaming session (mint-session.ps1, monthly
+refresh task, session file PC-only); Tailscale is the gate. Logout
+is answered by the proxy so the shared session can't be killed from
+the stream page; admin still requires localhost/password.
 
 1.0.6 — Dec 16, 2026. BlueStacks option removed completely per
 Andrew: hub button, PC-agent launch spec, and stop-list entry gone.

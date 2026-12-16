@@ -60,7 +60,7 @@
 </head>
 <body>
 <h1>🎮 Cloud Gaming</h1>
-<div class="sub">FREEHPGAMER does the work, your iPhone is the controller. Pick a game, then open the stream. First open asks for the pairing PIN.</div>
+<div class="sub">FREEHPGAMER does the work, your iPhone is the controller. Tap a game and it launches straight into the stream — no PIN, Tailscale is the gate.</div>
 <div id="status">Checking the PC…</div>
 <div class="row">
   <a class="btn" id="stream" href="#" target="_blank" rel="noopener">▶ Open stream</a>
@@ -114,12 +114,23 @@ async function refreshStatus() {
   }
 }
 async function launch(system, game) {
-  toast("Launching…");
+  // One tap, straight into the game: open the stream tab synchronously
+  // (so iOS doesn't popup-block it) — its #go= app link auto-starts
+  // Display 1, the desktop the game launches on — then tell the PC to
+  // launch. The hub tab stays alive behind the stream, so gyro keeps
+  // streaming. No PIN: the proxy injects a session, Tailscale is the gate.
+  const streamTab = window.open(catalog.pc.stream_url, "_blank");
+  toast("Launching — stream opening ▶");
   try {
     const r = await (await fetch(catalog.pc.agent_url + "/launch", {
       method: "POST", headers: {"Content-Type": "application/json"},
       body: JSON.stringify({system, game})})).json();
-    toast(r.ok ? "Launched — open the stream ▶" : ("Launch failed: " + r.error));
+    if (!r.ok) {
+      if (streamTab) streamTab.close();
+      toast("Launch failed: " + r.error);
+    } else if (!streamTab) {
+      location.href = catalog.pc.stream_url;  // popup blocked: go same-tab
+    }
   } catch (e) { toast("PC agent unreachable"); }
   refreshStatus();
 }

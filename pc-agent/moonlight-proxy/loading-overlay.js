@@ -157,6 +157,7 @@
   // 30-55, Android boot 55-85, video connect 85-99, 100 only on a
   // decoded frame. Phase text always names the current phase.
   var displayPct = 0, pairingPhase = false, lastPaceAt = 0;
+  var authChecked = false, authOk = false, authCheckedAt = 0;
   function phaseTarget(stage, gatePercent, resourcePct, hasVideo) {
     if (hasVideo) return 100;
     var load = Math.min(20, Math.round((resourcePct || 0) * 0.2));
@@ -275,7 +276,13 @@
     render();
   }
   function maybeFinish() {
-    if (streamReady && gateChecked && !gate && !gateError) finish();
+    // PIN page must never be revealed (Andrew Dec 17 Mac Safari):
+    // curtain lifts only once auth is confirmed (or a real video
+    // frame is decoding, which implies auth already passed).
+    var v = document.querySelector("video");
+    var videoLive = !!(v && v.videoWidth > 0);
+    if (streamReady && gateChecked && !gate && !gateError &&
+        (authOk || videoLive)) finish();
   }
   function bump() {
     if (done) return;
@@ -415,8 +422,20 @@
   // for a PIN or refusing this browser, the curtain lifts immediately
   // so that message is what Andrew sees, not a silent percent.
   function refusalText(text) {
-    return /refused this browser|Pair it again with a PIN|Enter the PIN|PIN code/i
+    return /refused this browser|\bPIN\b|pair this|pairing|not paired/i
       .test(text || "");
+  }
+  function pinPageVisible() {
+    var main = document.getElementById("main-content");
+    if (!main) return false;
+    if (refusalText(main.textContent)) return true;
+    var inputs = main.querySelectorAll("input");
+    for (var i = 0; i < inputs.length; i++) {
+      var ph = (inputs[i].placeholder || "") + " " +
+               (inputs[i].name || "") + " " + (inputs[i].id || "");
+      if (/pin/i.test(ph) || inputs[i].type === "password") return true;
+    }
+    return false;
   }
   // Auto-pair (Dec 17, 2026): Andrew wants no PIN anywhere. MoonlightWeb
   // pairs each browser once (MW-BIND), so do that pairing behind this
@@ -425,14 +444,9 @@
   // reload signed in. Andrew never sees or types a PIN. One attempt per
   // two minutes per tab; if it fails, the curtain lifts and MoonlightWeb's
   // own PIN screen is the honest fallback.
-  var autopairStarted = false;
+  var autopairStarted = false, autopairAttempts = 0;
   function autopair() {
-    if (autopairStarted) return;
-    try {
-      var last = +(sessionStorage.getItem("fleet-autopair-at") || 0);
-      if (Date.now() - last < 120000) return;
-      sessionStorage.setItem("fleet-autopair-at", String(Date.now()));
-    } catch (e) { /* storage unavailable: still try once */ }
+    if (autopairStarted || authOk) return;
     autopairStarted = true;
     pairingPhase = true; render();
     var identity = null, cryptoMod = null;
@@ -472,17 +486,55 @@
             resp.host_public_key, resp.host_id).catch(function () {});
         }
       })
-      .then(function () { location.reload(); })
+      .then(function () {
+        return fetch("/api/auth/status", { cache: "no-store" })
+          .then(function (r) { return r.json(); });
+      })
+      .then(function (st) {
+        if (!st || (!st.authenticated && !st.is_localhost))
+          throw new Error("autopair not authenticated after validate");
+        authOk = true; authChecked = true;
+        location.reload();
+      })
       .catch(function () {
-        // Honest fallback: lift the curtain, PIN screen shows.
-        gate = null; gateError = null; finish();
+        // Never lift the curtain onto the PIN page (Andrew: no PIN
+        // anywhere). Retry behind the curtain with backoff; after
+        // the bounded attempts, keep the curtain with a retry
+        // button instead of MoonlightWeb's PIN screen.
+        autopairStarted = false;
+        autopairAttempts += 1;
+        if (autopairAttempts < 4) {
+          setTimeout(autopair, 1000 * Math.pow(2, autopairAttempts));
+        } else {
+          gateError = "Pairing this device is taking a while — " +
+            "check FREEHPGAMER is awake, then retry.";
+          showRetryPairing();
+          render();
+        }
       });
   }
+  function showRetryPairing() {
+    if (!overlay || overlay.querySelector("#fleet-retry-pair")) return;
+    var btn = document.createElement("button");
+    btn.id = "fleet-retry-pair";
+    btn.textContent = "Retry pairing";
+    btn.style.cssText = "padding:10px 18px;border-radius:999px;border:0;" +
+      "background:#7c3aed;color:#fff;font-size:15px;font-weight:600";
+    btn.onclick = function () {
+      autopairAttempts = 0; gateError = null; btn.remove(); autopair();
+    };
+    overlay.appendChild(btn);
+  }
   function checkAuth() {
+    if (authOk || Date.now() - authCheckedAt < 1000) return;
+    authCheckedAt = Date.now();
     fetch("/api/auth/status", { cache: "no-store" })
       .then(function (r) { return r.json(); })
       .then(function (st) {
-        if (st && !st.authenticated && !st.is_localhost && !st.admin_locked) {
+        authChecked = true;
+        if (st && (st.authenticated || st.is_localhost)) {
+          authOk = true; pairingPhase = false; maybeFinish();
+        } else if (st && !st.admin_locked) {
           autopair();
         }
       })
@@ -490,19 +542,9 @@
   }
   function checkRefusal() {
     if (done) return false;
-    var main = document.getElementById("main-content");
-    if (main && refusalText(main.textContent)) {
-      // Pair behind the curtain instead of showing the PIN screen;
-      // autopair() itself lifts the curtain if pairing fails or was
-      // already attempted moments ago.
-      var last = 0;
-      try { last = +(sessionStorage.getItem("fleet-autopair-at") || 0); }
-      catch (e) {}
-      if (autopairStarted || Date.now() - last >= 120000) {
-        autopair();
-      } else {
-        gate = null; gateError = null; finish();
-      }
+    if (pinPageVisible()) {
+      authOk = false;
+      autopair();  // pair behind the curtain; never reveal PIN page
       return true;
     }
     return false;
@@ -517,6 +559,7 @@
     var bodyText = (document.body && document.body.textContent) || "";
     if (document.querySelector("canvas") && /\bSTOP\b/.test(bodyText))
       return true;
+    if (pinPageVisible()) return false;
     var main = document.getElementById("main-content");
     if (!main) return false;
     return (main.textContent || "").trim().length > 20;
@@ -660,6 +703,7 @@
   checkAuth();
   var watcher = setInterval(function () {
     build();
+    checkAuth();
     if (checkRefusal()) return;
     if (ready()) streamReady = true;
     if (Date.now() - gateCheckedAt > (done ? 2000 : 1000)) pollGate();

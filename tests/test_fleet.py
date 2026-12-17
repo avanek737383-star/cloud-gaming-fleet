@@ -55,23 +55,21 @@ def test_launch_specs_cover_catalog():
         assert system["id"] in agent.LAUNCH, system["id"]
 
 
-def test_hub_action_buttons_full_width():
+def test_hub_no_manual_action_buttons():
+    # Andrew Dec 17, 2026: Open stream / Stop game / Gyro are handled
+    # automatically (launch/resume/switch-stop in-stream gyro), so the
+    # hub shows only status + game cards. Agent APIs stay.
     html = open(os.path.join(ROOT, "hub", "index.html"), encoding="utf-8").read()
-    # Portrait: the four action buttons stack one per line, full width.
-    assert ".row { display: grid; grid-template-columns: 1fr;" in html
-    assert ".row > button, .row > a.btn { width: 100%;" in html
-    # Landscape: the same four buttons become a 2x2 grid.
-    assert "@media (orientation: landscape)" in html
-    assert ".row { grid-template-columns: 1fr 1fr; }" in html
     for label in ("Open stream", "Gyro:", "Calibrate gyro", "Stop game"):
-        assert label in html, label
+        assert label not in html, label
+    assert 'id="status"' in html  # status line stays
 
 
 def test_hub_game_buttons_centered_and_auto_theme():
     html = open(os.path.join(ROOT, "hub", "index.html"), encoding="utf-8").read()
     # Game buttons stretch to fill their card with the label centered.
-    assert ".games { display: grid; grid-template-columns: 1fr;" in html
-    assert "width: 100%; text-align: center; }" in html
+    assert ".games { display: grid; grid-template-columns: minmax(0, 1fr);" in html
+    assert "width: 100%; text-align: center;" in html
     # Automatic light/dark follows the phone appearance.
     assert "color-scheme: light dark;" in html
     assert "@media (prefers-color-scheme: light)" in html
@@ -207,7 +205,7 @@ if __name__ == "__main__":
     test_catalog_systems()
     test_dsu_packet_shape()
     test_launch_specs_cover_catalog()
-    test_hub_action_buttons_full_width()
+    test_hub_no_manual_action_buttons()
     test_hub_game_buttons_centered_and_auto_theme()
     test_mario_kart_8_in_all_catalog_copies()
     test_android_is_real_google_image()
@@ -244,8 +242,10 @@ def test_phone_rotation_drives_android():
     assert "class EmulatorSensors" in agent_src
     assert "sensor set acceleration" in agent_src
     assert "EMULATOR_SENSORS.send_gravity" in agent_src
-    hub = open(os.path.join(ROOT, "hub", "index.html"), encoding="utf-8").read()
-    assert "screen.orientation.angle" in hub
+    overlay = open(os.path.join(
+        ROOT, "pc-agent/moonlight-proxy/loading-overlay.js"),
+        encoding="utf-8").read()
+    assert "screen.orientation.angle" in overlay  # in-stream gyro now
 
 
 def test_hub_cards_responsive_grid():
@@ -256,6 +256,13 @@ def test_hub_cards_responsive_grid():
     assert "@media (min-width: 1400px)" in html
     assert "#cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }" in html
     assert "max-width: 1680px" in html  # no ultra-wide stretch / overflow
+    # Desktop polish (Andrew Dec 17 screenshot): equal-height rows,
+    # no horizontal cutoff, Steam double-width, 2-col game buttons.
+    assert "align-items: stretch" in html
+    assert "overflow-x: clip" in html
+    assert '.card[data-system="steam"] { grid-column: span 2; }' in html
+    assert ".games { grid-template-columns: repeat(2, minmax(0, 1fr)); }" in html
+    assert ".games button:only-child { grid-column: 1 / -1; }" in html
 
 
 def test_android_center_readiness_gate():
@@ -460,6 +467,13 @@ def test_autopair_no_pin_anywhere():
     assert '"/autopair"' in agent_src and "pin/generate" in agent_src
     hub = open(os.path.join(ROOT, "hub/index.html"), encoding="utf-8").read()
     assert "pair this browser once with a PIN" not in hub
+    # PIN page never visible (Andrew Dec 17 Mac Safari): curtain
+    # requires confirmed auth, PIN page excluded from ready(), and
+    # autopair retries behind the curtain instead of lifting it.
+    assert "authOk || videoLive" in overlay
+    assert "pinPageVisible" in overlay
+    assert "fleet-autopair-at" not in overlay  # no 2-min lockout
+    assert "Retry pairing" in overlay
 
 
 def test_android_portrait_direct_touch():

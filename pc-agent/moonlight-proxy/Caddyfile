@@ -4,9 +4,13 @@
 }
 
 # MoonlightWeb stream proxy (Dec 16, 2026): MoonlightWeb 0.5.0 serves its
-# 187-module / 4.6 MB web UI uncompressed with Cache-Control: no-cache, so a
-# phone first load sits on a blank grid for ~30s. This local proxy gzips and
-# lets static assets cache for an hour; API/WebSocket pass through untouched.
+# 182-module web UI uncompressed with Cache-Control: no-cache. Proxying every
+# module through its HTTP server stalled Andrew's Mac Safari first load twice
+# (Dec 16 evening: requests stopped mid-graph, bootWatch auto-reloaded, then
+# "no file arrived for 10 s"). Static assets are therefore served directly by
+# Caddy from a synced, pre-gzipped copy of the frontend (sync-static.ps1,
+# re-run after MoonlightWeb updates); only the page shell, API and WebSocket
+# pass through to MoonlightWeb.
 # Upstream is MoonlightWeb HTTPS on localhost (self-signed). Tailscale Serve
 # :8490 points here instead of directly at MoonlightWeb :443.
 #
@@ -49,16 +53,10 @@
 
 	@static path /js/* /css/* /assets/* /locales/*
 	handle @static {
-		reverse_proxy https://127.0.0.1:443 {
-			transport http {
-				tls_insecure_skip_verify
-				versions 1.1
-			}
-			header_up Host {hostport}
-			header_up -X-MW-Admin-Key
-			import C:/AI/cloud-gaming-fleet/moonlight-proxy/session.caddy
-			header_down -Set-Cookie
-			header_down Cache-Control "public, max-age=3600, stale-while-revalidate=86400"
+		root * C:/AI/cloud-gaming-fleet/moonlight-proxy/static
+		header Cache-Control "public, max-age=3600, stale-while-revalidate=86400"
+		file_server {
+			precompressed gzip
 		}
 	}
 

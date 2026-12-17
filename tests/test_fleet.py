@@ -127,7 +127,7 @@ def test_stream_auto_launch_no_pin():
     assert "no PIN, Tailscale is the gate" in html
     caddy = open(os.path.join(ROOT, "pc-agent", "moonlight-proxy", "Caddyfile"),
                  encoding="utf-8").read()
-    assert caddy.count("import C:/AI/cloud-gaming-fleet/moonlight-proxy/session.caddy") == 2
+    assert caddy.count("import C:/AI/cloud-gaming-fleet/moonlight-proxy/session.caddy") == 1
     assert "@logout path /api/auth/logout" in caddy
     assert "header_up -X-MW-Admin-Key" in caddy
     assert "@adminkey path /api/admin/token" in caddy
@@ -160,6 +160,19 @@ def test_legacy_android_and_loading_overlay():
     assert "fleet-loading.js" in apply and "bak-fleet-loading" in apply
 
 
+def test_static_assets_served_by_caddy():
+    # Dec 16 evening: proxying the 182-module graph through
+    # MoonlightWeb's HTTP server stalled Safari mid-graph twice.
+    # Caddy serves a synced pre-gzipped static copy directly.
+    caddy = open(os.path.join(ROOT, "pc-agent", "moonlight-proxy", "Caddyfile"),
+                 encoding="utf-8").read()
+    assert "root * C:/AI/cloud-gaming-fleet/moonlight-proxy/static" in caddy
+    assert "precompressed gzip" in caddy
+    sync = open(os.path.join(ROOT, "pc-agent", "moonlight-proxy",
+                             "sync-static.ps1"), encoding="utf-8").read()
+    assert "MoonlightWeb\\frontend" in sync and "GZipStream" in sync
+
+
 if __name__ == "__main__":
     test_catalog_systems()
     test_dsu_packet_shape()
@@ -170,4 +183,5 @@ if __name__ == "__main__":
     test_android_is_real_google_image()
     test_stream_auto_launch_no_pin()
     test_legacy_android_and_loading_overlay()
-    print("9/9 pass")
+    test_static_assets_served_by_caddy()
+    print("10/10 pass")

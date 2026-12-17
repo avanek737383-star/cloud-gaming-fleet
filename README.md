@@ -49,6 +49,17 @@ and are copied to `Y:\CloudGaming\` on the PC.
 
 ## Version
 
+1.0.9 — Dec 16, 2026. Stream page first load fixed after Andrew's Mac
+Safari test stalled twice at the loading percent and hit MoonlightWeb's
+"no file arrived for 10 s" boot-watchdog error (the percent going
+backwards was bootWatch auto-reloading after a 10s stall, restarting
+the count). The 182-module graph no longer proxies file-by-file
+through MoonlightWeb's HTTP server: Caddy serves a synced, pre-gzipped
+copy of the frontend static assets directly
+(pc-agent/moonlight-proxy/sync-static.ps1, re-run with
+apply-loading-overlay.ps1 after MoonlightWeb updates); page shell,
+API and WebSocket still pass through with the injected session.
+
 1.0.8 — Dec 16, 2026. Legacy Android is real and installed, and the
 stream page shows a loading percentage, per Andrew. The old
 Android_X86_64 VirtualBox VM was deleted at his word; Google still

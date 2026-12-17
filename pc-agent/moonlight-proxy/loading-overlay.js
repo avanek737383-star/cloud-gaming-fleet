@@ -27,6 +27,14 @@
       next.others_off = true;
       next.touch_pad_mode = "never";
       next.touch_sensitivity = 1;
+      // Native portrait, no upscale blur (Andrew Dec 17, 2026):
+      // custom 1178x2556 is exact on VD; named fps+size exempt
+      // pixel-budget downscale; high bitrate, enhancement off.
+      next.stream_fps = 60;
+      next.stream_bitrate = 40000;
+      next.stream_bitrate_auto = false;
+      next.video_enhancement = "off";
+      next.power_save = false;
       next.hide_fs_handle = false;
       next.fullscreen_on_start = true;
       next.fleet_managed_system = "android";

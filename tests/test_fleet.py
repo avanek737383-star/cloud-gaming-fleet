@@ -517,3 +517,13 @@ def test_hub_pwa_standalone():
     assert "Add to Home Screen" in hub
     server = open(os.path.join(ROOT, "hub/server.py"), encoding="utf-8").read()
     assert '"/manifest.json"' in server and '"standalone"' in server
+
+
+def test_standalone_launch_posts_before_navigating():
+    # v1.0.30 regression: standalone early-return skipped /launch,
+    # blank white stream for every system (Andrew Dec 17, 2026).
+    hub = open(os.path.join(ROOT, "hub/index.html"), encoding="utf-8").read()
+    assert "if (standalone) { location.href = fleetUrl; return; }" not in hub
+    launch = hub[hub.index("async function launch"):]
+    assert launch.index('"/launch"') < launch.index("location.href = fleetUrl")
+    assert "keepalive: true" in launch

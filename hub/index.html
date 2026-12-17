@@ -166,11 +166,17 @@ async function launch(system, game) {
     "fleet=" + encodeURIComponent(system);
   const standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone;
   const streamTab = standalone ? null : window.open(fleetUrl, "_blank");
-  if (standalone) { location.href = fleetUrl; return; }
+  // Standalone/PWA (v1.0.30 fix, Andrew Dec 17 blank white screen):
+  // v1.0.29 navigated straight to the stream and returned BEFORE
+  // POSTing /launch, so nothing ever launched -- Android and Mario
+  // Kart alike landed on a dead white stream page. Same-tab mode
+  // must tell the PC first (keepalive survives the navigation),
+  // then go. The fetch below is shared by both paths.
   toast("Launching — stream opening ▶");
   try {
     const r = await (await fetch(catalog.pc.agent_url + "/launch", {
       method: "POST", headers: {"Content-Type": "application/json"},
+      keepalive: true,
       body: JSON.stringify({system, game})})).json();
     if (!r.ok) {
       if (streamTab) streamTab.close();

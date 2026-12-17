@@ -53,6 +53,11 @@ and are copied to `Y:\CloudGaming\` on the PC.
 
 ## Version
 
+1.0.30 — Dec 17, 2026. Standalone/PWA launch fix: v1.0.29 navigated
+to the stream and returned before POSTing /launch, so every system
+(Android, Mario Kart) landed on a blank white dead stream page.
+Same-tab launch now POSTs first (keepalive), then navigates.
+
 1.0.29 — Dec 17, 2026. Dynamic phone resolution: stream sized to
 actual Safari viewport aspect (1178 wide), arrange guard resizes
 Android display (adb wm size + density) to virtual-display aspect,

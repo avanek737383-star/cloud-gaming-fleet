@@ -73,6 +73,10 @@ public class FleetGuard {
 }
 "@
 
+# NOTE: never name the out-var $pid — it is PowerShell's automatic
+# variable for the current process, so [ref]$pid silently keeps the
+# guard's own pid for every window (focus-guard never matched the
+# game window, Dec 16, 2026 live test).
 function Get-Windows {
     $list = New-Object System.Collections.ArrayList
     $cb = [FleetGuard+EnumProc]{
@@ -82,12 +86,12 @@ function Get-Windows {
             [void][FleetGuard]::GetWindowText($h, $sb, 512)
             $cb2 = New-Object Text.StringBuilder 256
             [void][FleetGuard]::GetClassName($h, $cb2, 256)
-            $pid = 0; [void][FleetGuard]::GetWindowThreadProcessId($h, [ref]$pid)
+            $wpid = 0; [void][FleetGuard]::GetWindowThreadProcessId($h, [ref]$wpid)
             $r = New-Object FleetGuard+RECT
             [void][FleetGuard]::GetWindowRect($h, [ref]$r)
             [void]$list.Add([pscustomobject]@{
                 Hwnd = $h; Title = $sb.ToString(); Class = $cb2.ToString()
-                Pid = $pid; L = $r.L; T = $r.T; W = $r.R - $r.L; H = $r.B - $r.T })
+                Pid = $wpid; L = $r.L; T = $r.T; W = $r.R - $r.L; H = $r.B - $r.T })
         }
         return $true
     }

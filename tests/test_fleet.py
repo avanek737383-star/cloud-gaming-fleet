@@ -409,3 +409,14 @@ def test_focus_guard_and_azahar_single_window():
     # 3DS: one display, both screens embedded, never two windows.
     assert "prepare_azahar_config" in src
     assert "singleWindowMode=true" in src and "fullscreen=true" in src
+
+
+def test_window_pid_not_automatic_variable():
+    # $pid is PowerShell's automatic current-process variable;
+    # [ref]$pid left every window owned by the guard itself, so
+    # focus-guard never matched the game window (Dec 16, 2026).
+    for name in ("focus-guard.ps1", "arrange-android.ps1"):
+        src = open(os.path.join(ROOT, "pc-agent", name),
+                   encoding="utf-8").read()
+        assert "[ref]$pid" not in src, name
+        assert "[ref]$wpid" in src, name

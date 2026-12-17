@@ -51,6 +51,17 @@
 		respond `{"error":"Only available from localhost","status":403}` 403
 	}
 
+	# Fleet overlay must never be stale-cached (readiness gate +
+	# input confinement live there); versioned URL + no-cache.
+	@fleet path /js/fleet-loading.js
+	handle @fleet {
+		root * C:/AI/cloud-gaming-fleet/moonlight-proxy/static
+		header Cache-Control "no-cache"
+		file_server {
+			precompressed gzip
+		}
+	}
+
 	@static path /js/* /css/* /assets/* /locales/*
 	handle @static {
 		root * C:/AI/cloud-gaming-fleet/moonlight-proxy/static

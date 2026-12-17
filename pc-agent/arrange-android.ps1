@@ -18,7 +18,7 @@ $reqPath = Join-Path $root 'launch-request.json'
 $logPath = Join-Path $root 'arrange-android.log'
 $adb = 'Y:\Android\Sdk\platform-tools\adb.exe'
 $deadline = (Get-Date).AddSeconds(240)
-$pct = 5
+$pct = 55
 
 function Log($msg) {
     "$(Get-Date -Format o) $msg" | Add-Content $logPath
@@ -30,7 +30,7 @@ function Superseded {
         return ($req.system -ne 'android' -or [math]::Abs([double]$req.at - $LaunchAt) -gt 0.01)
     } catch { return $false }
 }
-function Write-Ready($stage, $percent, $ready, $errorMsg) {
+function Write-Ready($stage, $percent, $ready, $errorMsg, $rect) {
     if (Superseded) { return }
     $script:pct = [math]::Max($script:pct, $percent)
     if (-not $ready) { $script:pct = [math]::Min($script:pct, 95) }
@@ -40,6 +40,7 @@ function Write-Ready($stage, $percent, $ready, $errorMsg) {
         ready = [bool]$ready; error = $errorMsg
         at = $LaunchAt; updated = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
     }
+    if ($rect) { $obj.rect = $rect }
     $tmp = "$readyPath.tmp"
     ($obj | ConvertTo-Json -Compress) | Set-Content $tmp -Encoding UTF8
     Move-Item $tmp $readyPath -Force
@@ -66,6 +67,10 @@ public class FleetWin {
     [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr h);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+    [DllImport("user32.dll")] public static extern bool ClipCursor(ref RECT r);
+    [DllImport("user32.dll")] public static extern bool ClipCursor(IntPtr r);
+    [DllImport("user32.dll")] public static extern IntPtr FindWindow(string cls, string title);
+    [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, IntPtr extra);
     [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
 }
 "@
@@ -92,19 +97,60 @@ function Get-Windows {
     return $list
 }
 
+function Get-EmulatorPids {
+    # Console window title/class did not match the old title regex
+    # (netsim spam stayed visible Dec 16, 2026): identify the
+    # console by owning process tree instead — emulator.exe spawns
+    # conhost + qemu, qemu spawns netsimd.
+    $all = Get-CimInstance Win32_Process -ErrorAction SilentlyContinue
+    $ids = @($all | Where-Object { $_.Name -in @('emulator.exe','qemu-system-x86_64.exe','netsimd.exe') } |
+        ForEach-Object { $_.ProcessId })
+    $ids += @($all | Where-Object { $ids -contains $_.ParentProcessId } |
+        ForEach-Object { $_.ProcessId })
+    return $ids
+}
+
 function Hide-Clutter($windows) {
     $hidden = 0
+    $emuPids = Get-EmulatorPids
     foreach ($w in $windows) {
-        if ($w.Title -match 'HP Support Assistant') {
+        $pn = (Get-Process -Id $w.Pid -ErrorAction SilentlyContinue).ProcessName
+        if ($w.Title -match '^Android Emulator') { continue }
+        if ($w.Title -match 'HP Support Assistant' -or $pn -eq 'chrome') {
             [void][FleetWin]::ShowWindow($w.Hwnd, 6)  # SW_MINIMIZE
-            $hidden++
-        } elseif ($w.Title -match 'netsim|android-launch' -or
-                  ($w.Class -eq 'ConsoleWindowClass' -and $w.Title -match 'emulator')) {
+            $hidden++; Log "minimized clutter: $pn [$($w.Title)]"
+        } elseif ($w.Title -match 'Extended controls') {
+            [void][FleetWin]::ShowWindow($w.Hwnd, 0)  # phone only
+            $hidden++; Log "hid extended controls"
+        } elseif (($emuPids -contains $w.Pid) -or
+                  $w.Title -match 'netsim|android-launch' -or
+                  ($w.Class -match 'ConsoleWindowClass|CASCADIA' -and $w.Title -match 'emulator')) {
             [void][FleetWin]::ShowWindow($w.Hwnd, 0)  # SW_HIDE console spam
-            $hidden++
+            $hidden++; Log "hid console: pid=$($w.Pid) class=$($w.Class) [$($w.Title)]"
         }
     }
     return $hidden
+}
+
+function Get-RectFractions($arranged) {
+    $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+    return [ordered]@{
+        x = [math]::Round($arranged.X / $bounds.Width, 4)
+        y = [math]::Round($arranged.Y / $bounds.Height, 4)
+        w = [math]::Round($arranged.W / $bounds.Width, 4)
+        h = [math]::Round($arranged.H / $bounds.Height, 4) }
+}
+
+function Set-Taskbar($show) {
+    $tb = [FleetWin]::FindWindow('Shell_TrayWnd', $null)
+    if ($tb -ne [IntPtr]::Zero) {
+        [void][FleetWin]::ShowWindow($tb, $(if ($show) { 5 } else { 0 }))
+    }
+}
+function Restore-Confinement {
+    [void][FleetWin]::ClipCursor([IntPtr]::Zero)
+    Set-Taskbar $true
+    Log 'confinement restored: cursor clip + taskbar'
 }
 
 function Center-Phone($emu, $windows) {
@@ -126,13 +172,6 @@ function Center-Phone($emu, $windows) {
     $x2 = $wa.X + [int](($wa.Width - $actualW) / 2)
     $y2 = $wa.Y + [int](($wa.Height - $actualH) / 2)
     [void][FleetWin]::SetWindowPos($emu.Hwnd, [IntPtr]::Zero, $x2, $y2, $actualW, $actualH, 0x0040)
-    # Park Extended controls beside the phone, not over it.
-    foreach ($win in $windows) {
-        if ($win.Title -match 'Extended controls') {
-            [void][FleetWin]::SetWindowPos($win.Hwnd, [IntPtr]::Zero,
-                ($x2 + $actualW + 8), $y2, $win.W, $win.H, 0x0040)
-        }
-    }
     [void][FleetWin]::BringWindowToTop($emu.Hwnd)
     [void][FleetWin]::SetForegroundWindow($emu.Hwnd)
     Start-Sleep -Milliseconds 300
@@ -154,29 +193,29 @@ function Invoke-Adb($arguments, $timeoutMs = 5000) {
 }
 
 Log "arrange start launchAt=$LaunchAt"
-Write-Ready 'starting' 10 $false $null
+Write-Ready 'starting' 55 $false $null
 $booted = $false; $arranged = $null; $lastArrange = [DateTime]::MinValue
 while ((Get-Date) -lt $deadline) {
     if (Superseded) { Log 'superseded by newer launch; exiting'; exit 0 }
     $proc = Get-Process qemu-system-x86_64 -ErrorAction SilentlyContinue
-    if ($proc) { Write-Ready 'emulator-running' 20 $false $null }
+    if ($proc) { Write-Ready 'emulator-running' 65 $false $null }
     $windows = Get-Windows
     $emu = $windows | Where-Object { $_.Title -match '^Android Emulator' } |
         Select-Object -First 1
     if ($emu) {
-        Write-Ready 'window-found' 35 $false $null
+        Write-Ready 'window-found' 75 $false $null
         $hidden = Hide-Clutter $windows
-        Write-Ready 'clutter-hidden' 50 $false $null
+        Write-Ready 'clutter-hidden' 82 $false $null
         if (((Get-Date) - $lastArrange).TotalSeconds -ge 8 -or -not $arranged) {
             $arranged = Center-Phone $emu $windows
             $lastArrange = Get-Date
-            if ($arranged.Focused) { Write-Ready 'centered-focused' 65 $false $null }
+            if ($arranged.Focused) { Write-Ready 'centered-focused' 88 $false $null }
         }
     }
     if (-not $booted) {
         $devices = Invoke-Adb 'devices' 5000
         if ($devices -match 'emulator-5554\s+device') {
-            Write-Ready 'adb-connected' 80 $false $null
+            Write-Ready 'adb-connected' 93 $false $null
             $done = Invoke-Adb '-s emulator-5554 shell getprop sys.boot_completed' 6000
             $anim = Invoke-Adb '-s emulator-5554 shell getprop init.svc.bootanim' 6000
             Log "boot_completed='$done' bootanim='$anim'"
@@ -193,9 +232,42 @@ while ((Get-Date) -lt $deadline) {
         if ($emu) {
             $arranged = Center-Phone $emu $windows
             if ($arranged.Focused) {
-                Write-Ready 'ready' 100 $true $null
-                Log 'ready: booted, centered, focused, clutter hidden'
-                exit 0
+                Write-Ready 'ready' 100 $true $null (Get-RectFractions $arranged)
+                Log 'ready: booted, centered, focused, clutter hidden; confinement guard on'
+                # Input confinement (Andrew, Dec 16, 2026): interaction
+                # ONLY with the phone — no desktop/Start/taskbar.
+                # Clip cursor to the phone rect, hide taskbar, keep
+                # the emulator foreground until superseded/stopped.
+                while ($true) {
+                    if (Superseded) { Restore-Confinement; exit 0 }
+                    if (-not (Get-Process qemu-system-x86_64 -ErrorAction SilentlyContinue)) {
+                        Restore-Confinement; exit 0
+                    }
+                    $windows = Get-Windows
+                    $emu = $windows | Where-Object { $_.Title -match '^Android Emulator' } |
+                        Select-Object -First 1
+                    if ($emu) {
+                        [void](Hide-Clutter $windows)
+                        Set-Taskbar $false
+                        $fg = [FleetWin]::GetForegroundWindow()
+                        if ($fg -ne $emu.Hwnd) {
+                            $fgWin = $windows | Where-Object { $_.Hwnd -eq $fg } | Select-Object -First 1
+                            if ($fgWin -and ($fgWin.Class -match 'Windows.UI.Core|Shell_TrayWnd|DV2ControlHost|MultitaskingViewFrame' -or $fgWin.Title -match '^Start$')) {
+                                [FleetWin]::keybd_event(0x1B, 0, 0, [IntPtr]::Zero)
+                                [FleetWin]::keybd_event(0x1B, 0, 2, [IntPtr]::Zero)
+                                Log "shell UI foreground ($($fgWin.Class)/$($fgWin.Title)); Esc + refocus phone"
+                            }
+                            $arranged = Center-Phone $emu $windows
+                            Write-Ready 'ready' 100 $true $null (Get-RectFractions $arranged)
+                        }
+                        $clip = New-Object FleetWin+RECT
+                        $clip.L = $arranged.X; $clip.T = $arranged.Y
+                        $clip.R = $arranged.X + $arranged.W
+                        $clip.B = $arranged.Y + $arranged.H
+                        [void][FleetWin]::ClipCursor([ref]$clip)
+                    }
+                    Start-Sleep -Milliseconds 500
+                }
             }
         }
     }

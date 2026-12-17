@@ -33,6 +33,9 @@ DSU_PORT = 26760
 GPU_FLAG = r"C:\AI\gpu-busy.flag"
 REQUEST = os.path.join(ROOT, "launch-request.json")
 READINESS = os.path.join(ROOT, "readiness.json")
+STATE_FILE = os.path.join(ROOT, "state.json")
+LAUNCH_LOCK = threading.Lock()
+LAUNCH_GEN = [0]  # newer launch supersedes an in-flight lifecycle
 STATE = {"running": None, "since": None, "gyro_clients": 0, "gyro_packets": 0,
          "recovery": {"state": "idle", "detail": None, "at": None, "attempts": 0}}
 
@@ -229,20 +232,42 @@ def virtual_display():
     return value
 
 
-def readiness():
-    """Launch readiness milestones for the loading-overlay gate.
+def write_readiness(system_id, game_id, stage, percent, ready,
+                    error=None, at=None, rect=None):
+    data = {"system": system_id, "game": game_id, "stage": stage,
+            "percent": 100 if ready else min(int(percent), 95),
+            "ready": bool(ready), "error": error,
+            "at": at or time.time(), "updated": time.time()}
+    if rect:
+        data["rect"] = rect
+    try:
+        tmp = READINESS + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(data, fh)
+        os.replace(tmp, READINESS)
+    except OSError:
+        pass
+    return data
 
-    arrange-android.ps1 writes readiness.json (boot_completed +
-    centered/focused + clutter hidden); percent is capped below
-    100 until ready so the overlay never vanishes early. Idle /
-    non-Android / stale state reports ready so desktop streaming
-    is never blocked by an old launch.
+
+def readiness():
+    """Launch lifecycle milestones for the loading-overlay gate.
+
+    Single-active-session lifecycle (Dec 16, 2026): launching while
+    another system runs stops the previous one, verifies it is gone,
+    cools down, then starts the next — percent reflects those real
+    phases (stopping-previous -> cooldown -> launching -> ready) and
+    is capped below 100 until ready, for EVERY system, so the
+    overlay never vanishes early or reveals desktop clutter. Idle /
+    stale state reports ready so desktop streaming is never blocked
+    by an old launch. The rect (Android phone window, fractions of
+    the capture) drives client-side input confinement.
     """
     try:
         data = json.load(open(READINESS, encoding="utf-8"))
     except Exception:
         return {"ok": True, "ready": True, "percent": 100, "stage": "idle"}
-    if data.get("system") != "android" or data.get("ready"):
+    if not data.get("system") or data.get("ready"):
         data.setdefault("percent", 100)
         return {"ok": True, **data}
     age = time.time() - float(data.get("at") or 0)
@@ -251,6 +276,7 @@ def readiness():
                 "stage": "stale", "error": data.get("error")}
     data["percent"] = min(int(data.get("percent") or 0), 95)
     return {"ok": True, **data}
+
 
 # ---------------- session/capture recovery watchdog ----------------
 # Dec 16, 2026: Andrew closed Windows App (RDP) mid-stream. His Owner
@@ -444,6 +470,83 @@ def status():
             "games": games}
 
 
+def _persist_state():
+    try:
+        with open(STATE_FILE, "w", encoding="utf-8") as fh:
+            json.dump({"running": STATE["running"],
+                       "since": STATE["since"]}, fh)
+    except OSError:
+        pass
+
+
+def _load_state():
+    """Agent restart must not forget a live session (status mismatch
+    Dec 16, 2026: emulator/Cemu alive, agent said something else)."""
+    try:
+        data = json.load(open(STATE_FILE, encoding="utf-8"))
+    except Exception:
+        return
+    running = data.get("running")
+    if running:
+        system_id = running.split("/")[0]
+        spec = LAUNCH.get(running) or LAUNCH.get(system_id) or {}
+        if spec.get("proc") and proc_running(spec["proc"]):
+            STATE["running"] = running
+            STATE["since"] = data.get("since")
+
+
+def kill_and_verify(names, timeout=15):
+    """taskkill each name, then VERIFY the process is actually gone
+    (termination-incomplete bug Dec 16, 2026: MK8 survived an MK7
+    launch and sat under the Azahar window). Returns (killed,
+    still_running)."""
+    killed = []
+    for name in names:
+        if not proc_running(name):
+            continue
+        run = subprocess.run(["taskkill", "/IM", f"{name}.exe", "/F"],
+                             capture_output=True, text=True, timeout=15)
+        if run.returncode == 0:
+            killed.append(name)
+    deadline = time.time() + timeout
+    still = [n for n in names if proc_running(n)]
+    while still and time.time() < deadline:
+        time.sleep(0.5)
+        still = [n for n in names if proc_running(n)]
+    if still:  # one retry, then report truthfully
+        for name in still:
+            subprocess.run(["taskkill", "/IM", f"{name}.exe", "/F"],
+                           capture_output=True, text=True, timeout=15)
+        deadline = time.time() + 5
+        while still and time.time() < deadline:
+            time.sleep(0.5)
+            still = [n for n in names if proc_running(n)]
+    return killed, still
+
+
+def prepare_azahar_config():
+    """3DS = ONE display with both screens embedded (Andrew, Dec 16,
+    2026), never two separate windows: enforce single-window mode +
+    fullscreen in qt-config.ini before launch. Azahar rewrites the
+    config on clean exit; force-kill lifecycle preserves ours."""
+    cfg = os.path.join(os.path.expanduser("~"), "AppData", "Roaming",
+                       "Azahar", "config", "qt-config.ini")
+    try:
+        text = open(cfg, encoding="utf-8", errors="ignore").read()
+    except OSError:
+        return
+    new = re.sub(r"(?m)^singleWindowMode=false$", "singleWindowMode=true", text)
+    new = re.sub(r"(?m)^fullscreen=false$", "fullscreen=true", new)
+    if new != text:
+        try:
+            with open(cfg + ".bak-fleet", "w", encoding="utf-8") as fh:
+                fh.write(text)
+            with open(cfg, "w", encoding="utf-8") as fh:
+                fh.write(new)
+        except OSError:
+            pass
+
+
 def launch(system_id, game_id):
     system, game = find_game(system_id, game_id)
     if system_id == "steam" and game_id.startswith("app") and game_id[3:].isdigit():
@@ -462,53 +565,146 @@ def launch(system_id, game_id):
         return {"ok": False, "error": f"game file still copying to PC: {path}"}
     if not os.path.exists(spec["exe"]):
         return {"ok": False, "error": f"launcher exe missing: {spec['exe']}"}
-    args = [a.format(path=path) for a in spec["args"]]
+    with LAUNCH_LOCK:
+        LAUNCH_GEN[0] += 1
+        gen = LAUNCH_GEN[0]
     launch_at = time.time()
-    try:
-        with open(READINESS, "w", encoding="utf-8") as fh:
-            json.dump({"system": system_id, "game": game_id,
-                       "stage": "launching" if system_id == "android" else "ready",
-                       "percent": 5 if system_id == "android" else 100,
-                       "ready": system_id != "android",
-                       "error": None, "at": launch_at}, fh)
-    except OSError:
-        pass
+    write_readiness(system_id, game_id, "stopping-previous", 10, False,
+                    at=launch_at)
+    threading.Thread(target=_launch_lifecycle,
+                     args=(gen, system_id, game_id, spec, path, launch_at),
+                     daemon=True).start()
+    return {"ok": True, "launched": f"{system_id}/{game_id}",
+            "note": "Stopping previous, cooldown, then launching — "
+                    "watch the loading percent."}
+
+
+def _launch_lifecycle(gen, system_id, game_id, spec, path, launch_at):
+    """Single-active-session enforcement: stop previous -> verify
+    gone -> cooldown -> start next -> verify process -> ready (the
+    focus-guard / arrange script flips ready when the game window
+    is foreground-verified; Android arrange drives boot percent)."""
+    def superseded():
+        return gen != LAUNCH_GEN[0]
+
+    target = f"{system_id}/{game_id}"
+    already = (STATE["running"] == target
+               and proc_running(spec["proc"]))
+    # Stop every other emulator/game (Steam deliberately survives:
+    # downloads must not be interrupted; a Steam target still stops
+    # the emulators so only one session owns the GPU/screen).
+    others = [n for n in KILL if n != spec["proc"]]
+    if already:
+        others = [n for n in others]
+    killed, still = kill_and_verify(others)
+    if superseded():
+        return
+    if still:
+        write_readiness(system_id, game_id, "error", 20, False,
+                        error=("Previous session would not stop: "
+                               + ", ".join(still)
+                               + ". Tap Stop game, then relaunch."),
+                        at=launch_at)
+        return
+    write_readiness(system_id, game_id, "cooldown", 30, False,
+                    at=launch_at)
+    time.sleep(2)  # cooldown: GPU/display settle before next start
+    if superseded():
+        return
+    write_readiness(system_id, game_id, "launching", 50, False,
+                    at=launch_at)
+    if system_id == "azahar":
+        prepare_azahar_config()
+    args = [a.format(path=path) for a in spec["args"]]
     with open(REQUEST, "w", encoding="utf-8") as fh:
         json.dump({"exe": spec["exe"], "args": args, "system": system_id,
-                   "game": game_id, "at": launch_at}, fh)
+                   "game": game_id, "at": launch_at,
+                   "proc": spec["proc"]}, fh)
     os.makedirs(r"C:\AI", exist_ok=True)
     with open(GPU_FLAG, "w") as fh:  # Folding@home watchdog yields the GPU
         fh.write("cloud-gaming\n")
     run = subprocess.run(["schtasks", "/run", "/tn", "CloudGamingLaunch"],
                          capture_output=True, text=True, timeout=20)
     if run.returncode != 0:
-        return {"ok": False, "error": f"scheduled task failed: {run.stdout} {run.stderr}"}
-    STATE["running"] = f"{system_id}/{game_id}"
+        write_readiness(system_id, game_id, "error", 55, False,
+                        error=f"scheduled task failed: {run.stdout} {run.stderr}",
+                        at=launch_at)
+        return
+    STATE["running"] = target
     STATE["since"] = time.time()
-    return {"ok": True, "launched": STATE["running"],
-            "note": "Give it a few seconds, then open the stream."}
+    _persist_state()
+    # Verify the process actually appears (truthful percent).
+    deadline = time.time() + 60
+    while time.time() < deadline and not superseded():
+        if proc_running(spec["proc"]):
+            break
+        time.sleep(0.5)
+    else:
+        if not superseded():
+            write_readiness(system_id, game_id, "error", 70, False,
+                            error=(f"{spec['proc']} did not start within "
+                                   "60 seconds. Check FREEHPGAMER."),
+                            at=launch_at)
+        return
+    if superseded():
+        return
+    if system_id == "android":
+        return  # arrange-android.ps1 drives 55->100 + rect + guard
+    if system_id in ("steam", "desktop", "epic"):
+        # No confinement for desktop-class sessions; process-verified
+        # is ready. (Input confinement applies to game systems.)
+        write_readiness(system_id, game_id, "ready", 100, True,
+                        at=launch_at)
+        return
+    write_readiness(system_id, game_id, "window-wait", 80, False,
+                    at=launch_at)
+    # focus-guard.ps1 flips ready when the window is foreground.
+    # Backstop: if the guard never reports, say so honestly instead
+    # of faking 100 (overlay shows the error + show-anyway).
+    deadline = time.time() + 90
+    while time.time() < deadline and not superseded():
+        try:
+            data = json.load(open(READINESS, encoding="utf-8"))
+        except Exception:
+            data = {}
+        if data.get("ready") and data.get("at") == launch_at:
+            return
+        if not proc_running(spec["proc"]):
+            write_readiness(system_id, game_id, "error", 85, False,
+                            error=f"{spec['proc']} exited during launch.",
+                            at=launch_at)
+            STATE["running"] = None
+            STATE["since"] = None
+            _persist_state()
+            return
+        time.sleep(1)
+    if not superseded():
+        write_readiness(system_id, game_id, "error", 90, False,
+                        error=("Game is running but its window was not "
+                               "focus-verified within 90 seconds."),
+                        at=launch_at)
 
 
 def stop():
-    killed = []
-    for name in KILL:
-        run = subprocess.run(["taskkill", "/IM", f"{name}.exe", "/F"],
-                             capture_output=True, text=True, timeout=15)
-        if run.returncode == 0:
-            killed.append(name)
+    with LAUNCH_LOCK:
+        LAUNCH_GEN[0] += 1  # cancel any in-flight lifecycle
+    killed, still = kill_and_verify(KILL)
+    if still:
+        write_readiness(STATE["running"].split("/")[0]
+                        if STATE["running"] else None,
+                        None, "error", 50, False,
+                        error=("Stop incomplete — still running: "
+                               + ", ".join(still)))
+        return {"ok": False, "killed": killed, "still_running": still}
     try:
         os.remove(GPU_FLAG)
     except OSError:
         pass
     STATE["running"] = None
     STATE["since"] = None
-    try:
-        with open(READINESS, "w", encoding="utf-8") as fh:
-            json.dump({"system": None, "stage": "idle", "percent": 100,
-                       "ready": True, "error": None, "at": time.time()}, fh)
-    except OSError:
-        pass
-    return {"ok": True, "killed": killed}
+    _persist_state()
+    write_readiness(None, None, "idle", 100, True)
+    return {"ok": True, "killed": killed, "still_running": []}
 
 
 # ---------------- DSU (Cemuhook) gyro bridge ----------------
@@ -727,6 +923,7 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     DSU_BRIDGE = DSU()
+    _load_state()
     threading.Thread(target=session_watchdog, daemon=True).start()
     print(f"cloud-gaming agent on 127.0.0.1:{PORT}, DSU udp/{DSU_PORT}", flush=True)
     ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()

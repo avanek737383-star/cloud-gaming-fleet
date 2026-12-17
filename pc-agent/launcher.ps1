@@ -11,10 +11,16 @@ $quoted = @($req.args) | ForEach-Object {
     if ($_ -match '\s') { '"' + ($_ -replace '"', '\"') + '"' } else { $_ }
 }
 $argString = $quoted -join ' '
-if ($argString) {
-    Start-Process -FilePath $req.exe -ArgumentList $argString -WorkingDirectory (Split-Path $req.exe)
-} else {
-    Start-Process -FilePath $req.exe -WorkingDirectory (Split-Path $req.exe)
+# Single-active-session: agent already stopped the previous system.
+# If this exact process is already running (re-tap of the live
+# game), do not spawn a duplicate instance fighting for focus.
+$alreadyRunning = $req.proc -and (Get-Process $req.proc -ErrorAction SilentlyContinue)
+if (-not $alreadyRunning) {
+    if ($argString) {
+        Start-Process -FilePath $req.exe -ArgumentList $argString -WorkingDirectory (Split-Path $req.exe)
+    } else {
+        Start-Process -FilePath $req.exe -WorkingDirectory (Split-Path $req.exe)
+    }
 }
 
 # Android: center/focus the phone, hide clutter, and drive the
@@ -26,6 +32,22 @@ if ($req.system -eq 'android') {
     if (Test-Path $arrange) {
         Start-Process powershell.exe -WindowStyle Hidden -ArgumentList @(
             '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $arrange,
+            '-LaunchAt', $req.at)
+    }
+}
+
+# Input confinement for every game system (Dec 16, 2026): keys were
+# reaching the Windows desktop/Start menu instead of Mario Kart
+# because the game was not foreground. focus-guard keeps the game
+# maximized/foreground, hides the taskbar, clips the cursor to the
+# game window, and flips readiness ready on focus verification.
+# Android has arrange-android.ps1 with the same duties post-boot.
+if ($req.system -in @('dolphin','cemu','azahar','android-legacy')) {
+    $guard = Join-Path $PSScriptRoot 'focus-guard.ps1'
+    if (Test-Path $guard) {
+        Start-Process powershell.exe -WindowStyle Hidden -ArgumentList @(
+            '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $guard,
+            '-System', $req.system, '-Proc', $req.proc,
             '-LaunchAt', $req.at)
     }
 }

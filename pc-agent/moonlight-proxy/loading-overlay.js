@@ -13,8 +13,25 @@
   // ready; a stall shows a clear error with a show-anyway button.
   var gate = null, gatePct = 0, gateStage = "", gateError = null,
       gateCheckedAt = 0, streamReady = false;
+  // Race fix (Dec 16, 2026 live failure): the overlay finished
+  // before the first /readiness fetch returned, because gate was
+  // still null (= "no gate") while the fetch was in flight — hard
+  // refresh could not fix it. gateChecked stays false until the
+  // first answer (or repeated failures) so maybeFinish waits.
+  var gateChecked = false, gateFailures = 0;
+  // Input confinement (Andrew, Dec 16, 2026): in a game/Android
+  // session, interaction ONLY with the game/phone — no desktop,
+  // Start menu, or taskbar. Client layer: desktop-shortcut keys
+  // blocked; Android clicks outside the phone rect ignored. Host
+  // layer (focus-guard/arrange): foreground + taskbar + ClipCursor.
+  var confineSystem = null, phoneRect = null;
+  var CONFINED = { android: 1, "android-legacy": 1, cemu: 1,
+                   dolphin: 1, azahar: 1 };
   var STAGE_TEXT = {
-    launching: "Starting Android", starting: "Starting Android",
+    "stopping-previous": "Stopping previous session",
+    cooldown: "Cooldown", launching: "Launching",
+    "window-wait": "Waiting for game window",
+    starting: "Starting Android",
     "emulator-running": "Emulator running", "window-found": "Phone window open",
     "clutter-hidden": "Clearing the desktop", "centered-focused": "Centering the phone",
     "adb-connected": "Android booting", "boot-completed": "Almost ready"
@@ -29,7 +46,7 @@
     }
     if (gate && streamReady) {
       var shown = Math.max(pct, Math.min(gatePct, 95));
-      label.textContent = (STAGE_TEXT[gateStage] || "Loading Android") +
+      label.textContent = (STAGE_TEXT[gateStage] || "Loading") +
         "… " + shown + "%";
       bar.style.width = shown + "%";
       return;
@@ -43,17 +60,27 @@
           { cache: "no-store" })
       .then(function (r) { return r.json(); })
       .then(function (d) {
+        gateChecked = true;
+        gateFailures = 0;
         var age = Date.now() / 1000 - (d.at || 0);
-        if (d.system === "android" && age < 360) {
+        confineSystem = (d.system && CONFINED[d.system]) ? d.system : null;
+        phoneRect = (d.system === "android" && d.rect) ? d.rect : null;
+        if (d.system && !d.ready && age < 360) {
           gate = d;
           gatePct = Math.max(gatePct, Math.min(d.percent || 0, 95));
           gateStage = d.stage || "";
-          if (d.ready) { gate = null; maybeFinish(); }
-          else if (d.error) { gateError = d.error; showAnyway(); }
+          if (d.error) { gateError = d.error; showAnyway(); }
         } else { gate = null; maybeFinish(); }
         render();
       })
-      .catch(function () { /* agent unreachable: stream-only gate */ });
+      .catch(function () {
+        // Agent unreachable: retry — a launch came through the
+        // agent, so this is transient. Only after repeated
+        // failures fall back to stream-only so desktop streaming
+        // is never blocked forever.
+        gateFailures += 1;
+        if (gateFailures >= 8) { gateChecked = true; maybeFinish(); }
+      });
   }
   function showAnyway() {
     if (!overlay || overlay.querySelector("#fleet-anyway")) return;
@@ -67,7 +94,7 @@
     render();
   }
   function maybeFinish() {
-    if (streamReady && !gate && !gateError) finish();
+    if (streamReady && gateChecked && !gate && !gateError) finish();
   }
   function bump() {
     if (done) return;
@@ -122,6 +149,70 @@
   }
 
 
+  // --- input confinement math (pure; unit-tested) ---
+  function mediaRectOf(el) {
+    if (!el) return null;
+    var r = el.getBoundingClientRect();
+    var iw = el.videoWidth || el.width || 0;
+    var ih = el.videoHeight || el.height || 0;
+    if (!iw || !ih || !r.width || !r.height) return r;
+    var scale = Math.min(r.width / iw, r.height / ih);
+    var w = iw * scale, h = ih * scale;
+    return { left: r.left + (r.width - w) / 2,
+             top: r.top + (r.height - h) / 2, width: w, height: h };
+  }
+  function pointInPhone(clientX, clientY, media, rect) {
+    if (!media || !rect || !media.width || !media.height) return true;
+    var fx = (clientX - media.left) / media.width;
+    var fy = (clientY - media.top) / media.height;
+    return fx >= rect.x && fx <= rect.x + rect.w &&
+           fy >= rect.y && fy <= rect.y + rect.h;
+  }
+  function isDesktopShortcut(e) {
+    if (e.metaKey || e.key === "Meta" || e.key === "OS") return true;
+    if (e.altKey && (e.key === "Tab" || e.key === "F4")) return true;
+    if (e.ctrlKey && e.key === "Escape") return true;
+    return false;
+  }
+  if (typeof module !== "undefined" && module.exports) {
+    module.exports = { pointInPhone: pointInPhone,
+                       isDesktopShortcut: isDesktopShortcut,
+                       mediaRectOf: mediaRectOf };
+  }
+  function streamEl() {
+    return document.querySelector("video") ||
+           document.querySelector("canvas");
+  }
+  function confinePointer(e) {
+    if (!confineSystem || confineSystem !== "android" || !phoneRect) return;
+    if (e.target && e.target.closest &&
+        e.target.closest("button,header,a,input,select,#fleet-loading"))
+      return;  // MoonlightWeb's own UI stays usable
+    var media = mediaRectOf(streamEl());
+    var x = e.clientX, y = e.clientY;
+    if (e.touches && e.touches[0]) { x = e.touches[0].clientX; y = e.touches[0].clientY; }
+    if (typeof x !== "number") return;
+    if (!pointInPhone(x, y, media, phoneRect)) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  }
+  function confineKey(e) {
+    if (!confineSystem) return;
+    if (isDesktopShortcut(e)) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  }
+  ["pointerdown","pointerup","pointermove","mousedown","mouseup",
+   "mousemove","click","dblclick","contextmenu","wheel",
+   "touchstart","touchmove","touchend"].forEach(function (t) {
+    document.addEventListener(t, confinePointer, true);
+  });
+  document.addEventListener("keydown", confineKey, true);
+  document.addEventListener("keyup", confineKey, true);
+
+
   // Picker cleanup (Dec 16, 2026): the Virtual Display tile is dead
   // (virtual display disabled; Andrew's tap did nothing) and the two
   // NOT PAIRED FREEHPGAMER cards are Sunshine-discovery duplicates of
@@ -162,10 +253,9 @@
   var watcher = setInterval(function () {
     build();
     if (ready()) streamReady = true;
-    if (Date.now() - gateCheckedAt > 1000) pollGate();
+    if (Date.now() - gateCheckedAt > (done ? 2000 : 1000)) pollGate();
     maybeFinish();
     render();
-    if (done) clearInterval(watcher);
   }, 150);
   // Honest timeout: never sit at a fake percent forever.
   setTimeout(function () {
@@ -181,5 +271,5 @@
       showAnyway();
     }
   }, 260000);
-  setTimeout(function () { clearInterval(watcher); }, 120000);
+  // watcher stays: confinement state follows the live session.
 })();

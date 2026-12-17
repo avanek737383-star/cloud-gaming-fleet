@@ -319,3 +319,85 @@ def test_virtual_display_borderless_gate():
     hub = open(os.path.join(ROOT, "hub", "index.html"),
                encoding="utf-8").read()
     assert "vd.ready" in hub and "iPhone|iPad" in hub
+
+
+def test_single_active_session_lifecycle():
+    # Dec 16, 2026: MK8 did not terminate when MK7 launched (Azahar
+    # window over Cemu; Android emulator also still alive). Launch
+    # must stop previous -> verify gone -> cooldown -> start next,
+    # with truthful percent phases; stop must verify gone.
+    import agent
+    src = open(os.path.join(ROOT, "pc-agent", "agent.py"),
+               encoding="utf-8").read()
+    for stage in ("stopping-previous", "cooldown", "launching",
+                  "window-wait"):
+        assert stage in src, stage
+    assert "def kill_and_verify" in src and "still_running" in src
+    # Lifecycle order with mocked processes: others killed before
+    # the launch task runs; readiness phases in order.
+    calls = []
+    orig = {k: getattr(agent, k) for k in
+            ("kill_and_verify", "proc_running", "write_readiness")}
+    orig_run = agent.subprocess.run
+    phases = []
+    try:
+        agent.kill_and_verify = lambda names, timeout=15: (
+            calls.append(("kill", tuple(names))) or (list(names), []))
+        agent.proc_running = lambda name: True
+        agent.write_readiness = lambda *a, **kw: phases.append(a[2])
+        agent.subprocess.run = lambda *a, **kw: type(
+            "R", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+        agent.LAUNCH_GEN[0] += 1
+        gen = agent.LAUNCH_GEN[0]
+        # steam target: ready on process-verified, no guard wait
+        agent._launch_lifecycle(gen, "steam", "bigpicture",
+                                agent.LAUNCH["steam"], "", 123.0)
+    finally:
+        for k, v in orig.items():
+            setattr(agent, k, v)
+        agent.subprocess.run = orig_run
+    assert calls and "Cemu" in calls[0][1] and "azahar" in calls[0][1]
+    assert "qemu-system-x86_64" in calls[0][1]
+    assert phases == ["cooldown", "launching", "ready"], phases
+
+
+def test_readiness_gate_race_and_confinement():
+    # Overlay finished before first /readiness fetch returned
+    # (gate null while in flight); hard refresh could not fix it.
+    overlay = open(os.path.join(ROOT, "pc-agent", "moonlight-proxy",
+                                "loading-overlay.js"), encoding="utf-8").read()
+    assert "gateChecked" in overlay
+    assert "streamReady && gateChecked && !gate" in overlay
+    assert "stopping-previous" in overlay and "cooldown" in overlay
+    # Input confinement: phone-rect clicks + desktop shortcuts.
+    assert "pointInPhone" in overlay and "isDesktopShortcut" in overlay
+    assert "confinePointer" in overlay and "confineKey" in overlay
+    # Cache-bust: hashed overlay URL + no-cache Caddy handle.
+    apply = open(os.path.join(ROOT, "pc-agent", "moonlight-proxy",
+                              "apply-loading-overlay.ps1"),
+                 encoding="utf-8").read()
+    assert "Get-FileHash" in apply and "fleet-loading.js?v=" in apply
+    caddy = open(os.path.join(ROOT, "pc-agent", "moonlight-proxy",
+                              "Caddyfile"), encoding="utf-8").read()
+    assert "@fleet path /js/fleet-loading.js" in caddy
+    assert 'header Cache-Control "no-cache"' in caddy
+
+
+def test_focus_guard_and_azahar_single_window():
+    guard = open(os.path.join(ROOT, "pc-agent", "focus-guard.ps1"),
+                 encoding="utf-8").read()
+    assert "ClipCursor" in guard and "Shell_TrayWnd" in guard
+    assert "SetForegroundWindow" in guard and "Superseded" in guard
+    launcher = open(os.path.join(ROOT, "pc-agent", "launcher.ps1"),
+                    encoding="utf-8").read()
+    assert "focus-guard.ps1" in launcher
+    assert "alreadyRunning" in launcher  # no duplicate instances
+    arrange = open(os.path.join(ROOT, "pc-agent", "arrange-android.ps1"),
+                   encoding="utf-8").read()
+    assert "Get-EmulatorPids" in arrange  # console hide by pid tree
+    assert "ClipCursor" in arrange and "Get-RectFractions" in arrange
+    src = open(os.path.join(ROOT, "pc-agent", "agent.py"),
+               encoding="utf-8").read()
+    # 3DS: one display, both screens embedded, never two windows.
+    assert "prepare_azahar_config" in src
+    assert "singleWindowMode=true" in src and "fullscreen=true" in src

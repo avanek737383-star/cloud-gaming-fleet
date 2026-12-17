@@ -14,6 +14,13 @@ $argString = $quoted -join ' '
 # Single-active-session: agent already stopped the previous system.
 # If this exact process is already running (re-tap of the live
 # game), do not spawn a duplicate instance fighting for focus.
+# Wake + hold display first (Dec 17 white-stream root cause:
+# powered-off display captured by Sunshine for every system).
+$wake = Join-Path $PSScriptRoot 'wake-display.ps1'
+if (Test-Path $wake) {
+    Start-Process powershell.exe -WindowStyle Hidden -ArgumentList @(
+        '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $wake)
+}
 $alreadyRunning = $req.proc -and (Get-Process $req.proc -ErrorAction SilentlyContinue)
 if (-not $alreadyRunning) {
     if ($argString) {

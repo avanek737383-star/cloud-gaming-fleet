@@ -279,10 +279,8 @@
     // PIN page must never be revealed (Andrew Dec 17 Mac Safari):
     // curtain lifts only once auth is confirmed (or a real video
     // frame is decoding, which implies auth already passed).
-    var v = document.querySelector("video");
-    var videoLive = !!(v && v.videoWidth > 0);
     if (streamReady && gateChecked && !gate && !gateError &&
-        (authOk || videoLive)) finish();
+        authOk && frameLive()) finish();
   }
   function bump() {
     if (done) return;
@@ -576,20 +574,42 @@
     }
     return false;
   }
-  function ready() {
-    // Stream view main-content is nearly textless (canvas + chrome),
-    // so text length sat at the 95% cap after the stream was live
-    // (Dec 17, 2026). A decoded video frame, or the stream chrome
-    // (SHARE/STOP) over a canvas, is the real reveal signal.
+  var lastVideoTime = -1, videoAdvances = 0;
+  function frameLive() {
+    // Dec 17 5:05 PM: every system revealed blank white. Sunshine was
+    // capturing a powered-off display (300s VIDEOIDLE, ~20h idle) and
+    // the old ready() lifted the curtain on canvas+STOP chrome alone.
+    // Reveal only on a real, non-uniform, advancing frame.
     var v = document.querySelector("video");
-    if (v && v.videoWidth > 0) return true;
-    var bodyText = (document.body && document.body.textContent) || "";
-    if (document.querySelector("canvas") && /\bSTOP\b/.test(bodyText))
-      return true;
+    if (v && v.videoWidth > 0 && v.readyState >= 2) {
+      if (v.currentTime > lastVideoTime + 0.05) {
+        lastVideoTime = v.currentTime; videoAdvances += 1;
+      }
+      if (videoAdvances >= 2) return true;
+    }
+    var c = document.querySelector("canvas.stream-canvas,canvas");
+    if (c && c.width > 16 && c.height > 16) {
+      try {
+        var probe = document.createElement("canvas");
+        probe.width = 16; probe.height = 16;
+        var ctx = probe.getContext("2d", { willReadFrequently: true });
+        ctx.drawImage(c, 0, 0, 16, 16);
+        var px = ctx.getImageData(0, 0, 16, 16).data;
+        var min = 255, max = 0;
+        for (var i = 0; i < px.length; i += 4) {
+          var lum = (px[i] + px[i + 1] + px[i + 2]) / 3;
+          if (lum < min) min = lum;
+          if (lum > max) max = lum;
+        }
+        // Uniform white/black = display off or no frame yet.
+        if (max - min > 24) return true;
+      } catch (e) { /* tainted canvas: fall through, keep curtain */ }
+    }
+    return false;
+  }
+  function ready() {
     if (pinPageVisible()) return false;
-    var main = document.getElementById("main-content");
-    if (!main) return false;
-    return (main.textContent || "").trim().length > 20;
+    return frameLive();
   }
   function build() {
     if (overlay || !document.body) return;

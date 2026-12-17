@@ -42,7 +42,13 @@ function Write-Ready($stage, $percent, $ready, $errorMsg, $rect) {
     if ($rect) { $obj.rect = $rect }
     $tmp = "$readyPath.tmp"
     ($obj | ConvertTo-Json -Compress) | Set-Content $tmp -Encoding UTF8
-    Move-Item $tmp $readyPath -Force
+    # Atomic replace: Move-Item -Force deletes first, and a reader
+    # in that window saw "idle/ready" mid-launch (Dec 16, 2026 sim).
+    if (Test-Path $readyPath) {
+        [IO.File]::Replace($tmp, $readyPath, $null)
+    } else {
+        [IO.File]::Move($tmp, $readyPath)
+    }
     Log "stage=$stage pct=$($obj.percent) ready=$ready $errorMsg"
 }
 

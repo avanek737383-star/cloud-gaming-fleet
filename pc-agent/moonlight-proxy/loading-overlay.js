@@ -18,7 +18,7 @@
   // still null (= "no gate") while the fetch was in flight — hard
   // refresh could not fix it. gateChecked stays false until the
   // first answer (or repeated failures) so maybeFinish waits.
-  var gateChecked = false, gateFailures = 0;
+  var gateChecked = false, gateFailures = 0, idleStreak = 0;
   // Input confinement (Andrew, Dec 16, 2026): in a game/Android
   // session, interaction ONLY with the game/phone — no desktop,
   // Start menu, or taskbar. Client layer: desktop-shortcut keys
@@ -70,7 +70,12 @@
           gatePct = Math.max(gatePct, Math.min(d.percent || 0, 95));
           gateStage = d.stage || "";
           if (d.error) { gateError = d.error; showAnyway(); }
-        } else { gate = null; maybeFinish(); }
+        } else if (gate && !d.system) {
+          // Transient idle (readiness file mid-replace) must not
+          // lift the curtain mid-launch: require confirmation.
+          idleStreak += 1;
+          if (idleStreak >= 2) { gate = null; maybeFinish(); }
+        } else { idleStreak = 0; gate = null; maybeFinish(); }
         render();
       })
       .catch(function () {

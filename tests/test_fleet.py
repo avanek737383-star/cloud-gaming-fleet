@@ -420,3 +420,19 @@ def test_window_pid_not_automatic_variable():
                    encoding="utf-8").read()
         assert "ProcessId($h, [ref]$pid)" not in src, name
         assert "[ref]$wpid" in src, name
+
+
+def test_readiness_write_atomic_and_emu_window_filter():
+    # Move-Item -Force delete-then-move let readers see idle/ready
+    # mid-launch; 0x0 tool windows matched the emulator title.
+    for name in ("focus-guard.ps1", "arrange-android.ps1"):
+        src = open(os.path.join(ROOT, "pc-agent", name),
+                   encoding="utf-8").read()
+        assert "[IO.File]::Replace" in src, name
+        assert "Move-Item $tmp $readyPath" not in src, name
+    arrange = open(os.path.join(ROOT, "pc-agent", "arrange-android.ps1"),
+                   encoding="utf-8").read()
+    assert "$_.W -gt 200" in arrange
+    overlay = open(os.path.join(ROOT, "pc-agent", "moonlight-proxy",
+                                "loading-overlay.js"), encoding="utf-8").read()
+    assert "idleStreak" in overlay

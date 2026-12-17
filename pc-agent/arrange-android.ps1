@@ -43,7 +43,13 @@ function Write-Ready($stage, $percent, $ready, $errorMsg, $rect) {
     if ($rect) { $obj.rect = $rect }
     $tmp = "$readyPath.tmp"
     ($obj | ConvertTo-Json -Compress) | Set-Content $tmp -Encoding UTF8
-    Move-Item $tmp $readyPath -Force
+    # Atomic replace: Move-Item -Force deletes first, and a reader
+    # in that window saw "idle/ready" mid-launch (Dec 16, 2026 sim).
+    if (Test-Path $readyPath) {
+        [IO.File]::Replace($tmp, $readyPath, $null)
+    } else {
+        [IO.File]::Move($tmp, $readyPath)
+    }
     Log "stage=$stage pct=$($obj.percent) ready=$ready $errorMsg"
 }
 
@@ -219,7 +225,7 @@ while ((Get-Date) -lt $deadline) {
     $proc = Get-Process qemu-system-x86_64 -ErrorAction SilentlyContinue
     if ($proc) { Write-Ready 'emulator-running' 65 $false $null }
     $windows = Get-Windows
-    $emu = $windows | Where-Object { $_.Title -match '^Android Emulator' } |
+    $emu = $windows | Where-Object { $_.Title -match '^Android Emulator' -and $_.W -gt 200 -and $_.H -gt 200 } |
         Select-Object -First 1
     if ($emu) {
         Write-Ready 'window-found' 75 $false $null
@@ -246,7 +252,7 @@ while ((Get-Date) -lt $deadline) {
         # Final arrange after boot (window may have resized), then reveal.
         $windows = Get-Windows
         [void](Hide-Clutter $windows)
-        $emu = $windows | Where-Object { $_.Title -match '^Android Emulator' } |
+        $emu = $windows | Where-Object { $_.Title -match '^Android Emulator' -and $_.W -gt 200 -and $_.H -gt 200 } |
             Select-Object -First 1
         if ($emu) {
             $arranged = Center-Phone $emu $windows
@@ -263,7 +269,7 @@ while ((Get-Date) -lt $deadline) {
                         Restore-Confinement; exit 0
                     }
                     $windows = Get-Windows
-                    $emu = $windows | Where-Object { $_.Title -match '^Android Emulator' } |
+                    $emu = $windows | Where-Object { $_.Title -match '^Android Emulator' -and $_.W -gt 200 -and $_.H -gt 200 } |
                         Select-Object -First 1
                     if ($emu) {
                         [void](Hide-Clutter $windows)

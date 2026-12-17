@@ -46,7 +46,7 @@ function Write-Ready($stage, $percent, $ready, $errorMsg, $rect) {
     # Atomic replace: Move-Item -Force deletes first, and a reader
     # in that window saw "idle/ready" mid-launch (Dec 16, 2026 sim).
     if (Test-Path $readyPath) {
-        [IO.File]::Replace($tmp, $readyPath, $null)
+        [IO.File]::Replace($tmp, $readyPath, "$readyPath.bak")
     } else {
         [IO.File]::Move($tmp, $readyPath)
     }

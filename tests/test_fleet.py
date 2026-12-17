@@ -117,27 +117,38 @@ def test_android_is_real_google_image():
 
 
 def test_stream_auto_launch_no_pin():
-    # One tap: hub opens the MoonlightWeb #go= app link for Display 1
-    # and launches the game; no PIN (proxy injects a minted session).
+    # One tap: hub opens the MoonlightWeb #go= app link and launches
+    # the game. Per-device session (Dec 17, 2026): pair once with a
+    # PIN, cookie carries later taps. The Dec 16 shared injected
+    # session broke: MW-BIND binds a session to one browser's key.
     catalog = json.load(open(os.path.join(ROOT, "catalog.json"), encoding="utf-8"))
     assert catalog["pc"]["stream_url"].endswith("/#go=c0cXDKWDU2")  # fallback; agent resolves fresh by name
     html = open(os.path.join(ROOT, "hub", "index.html"), encoding="utf-8").read()
     assert "window.open(streamUrl || catalog.pc.stream_url" in html
-    assert "pairing PIN" not in html
-    assert "no PIN, Tailscale is the gate" in html
+    assert "pair this browser once with a PIN" in html
     caddy = open(os.path.join(ROOT, "pc-agent", "moonlight-proxy", "Caddyfile"),
                  encoding="utf-8").read()
-    assert caddy.count("import C:/AI/cloud-gaming-fleet/moonlight-proxy/session.caddy") == 1
-    assert "@logout path /api/auth/logout" in caddy
+    assert "session.caddy" not in caddy
+    assert "header_down -Set-Cookie" not in caddy
     assert "header_up -X-MW-Admin-Key" in caddy
     assert "@adminkey path /api/admin/token" in caddy
     assert "@adminwrite" in caddy
     mint = open(os.path.join(ROOT, "pc-agent", "moonlight-proxy",
                              "mint-session.ps1"), encoding="utf-8").read()
     assert "api/admin/pin/generate" in mint
-    assert "api/auth/validate" in mint
-    # The session token itself must never be in the repo.
-    assert "mw_session=$session" in mint
+    assert "api/auth/validate" not in mint
+    # Agent talks to MoonlightWeb on loopback, no shared session.
+    agent = open(os.path.join(ROOT, "pc-agent", "agent.py"),
+                 encoding="utf-8").read()
+    assert 'MW_LOCAL = "https://127.0.0.1"' in agent
+    assert "MW_PROXY" not in agent
+    # Overlay lifts the curtain on pairing refusal instead of
+    # sitting at the 95% cap (Dec 17, 2026 live failure).
+    overlay = open(os.path.join(ROOT, "pc-agent", "moonlight-proxy",
+                                "loading-overlay.js"),
+                   encoding="utf-8").read()
+    assert "checkRefusal" in overlay
+    assert "refused this browser" in overlay
 
 
 

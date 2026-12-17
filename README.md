@@ -25,11 +25,12 @@ and are copied to `Y:\CloudGaming\` on the PC.
   the NOT PAIRED box is the Sunshine fallback host). Tapping a game in
   the hub opens that link in a new tab and launches the game, so one
   tap lands in the stream; the hub tab stays alive behind it for gyro.
-  No PIN: Tailscale Serve is the gate, and the local Caddy proxy
-  injects a minted streaming session (pc-agent/moonlight-proxy/
-  mint-session.ps1; session.caddy stays on the PC, never committed;
-  monthly MoonlightWebSessionRefresh task re-mints before the ~90-day
-  session lapses). Internet link stays OFF; tailnet only.
+  Per-device session: pair each browser once with a PIN
+  (pc-agent/moonlight-proxy/mint-session.ps1 prints one), then its
+  cookie carries hub taps straight in for ~90 days. The Dec 16 shared
+  injected session broke Dec 17: MoonlightWeb MW-BIND binds a session
+  to the first browser pairing key, refusing every other browser.
+  Internet link stays OFF; tailnet only.
 - **Gyro bridge** — hub page sends iPhone `devicemotion` over a WebSocket
   to the agent, which re-emits it as DSU (Cemuhook protocol, UDP 26760)
   for Cemu/Azahar/Dolphin motion. Axis signs may need live tuning per
@@ -49,6 +50,19 @@ and are copied to `Y:\CloudGaming\` on the PC.
 | PC Desktop | MoonlightWeb/Steam | Live |
 
 ## Version
+
+1.0.23 — Dec 17, 2026. Pairing refusal fix: Andrew's iPhone Android
+launch sat at the overlay's 95% cap, then "This host refused this
+browser, so the stream was not started. Pair it again with a PIN."
+Root cause: the shared injected session (1.0.7) had been bound by
+MW-BIND to another browser's pairing key; auth/status still said
+authenticated, launch was key_refused. Proxy now injects nothing and
+passes Set-Cookie through, so each browser pairs once with a PIN and
+keeps its own ~90-day session; mint-session.ps1 prints a PIN; the
+monthly refresh task is disabled; the PC agent reads MoonlightWeb
+directly on loopback (local privilege) for app links. The loading
+overlay now lifts immediately when MoonlightWeb shows a PIN/refusal
+instead of hiding it behind the percent.
 
 1.0.11 — Dec 16, 2026. Per-game Steam buttons, per Andrew: the PC
 agent auto-discovers installed Steam games from appmanifests

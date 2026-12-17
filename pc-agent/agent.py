@@ -19,6 +19,7 @@ import json
 import os
 import re
 import socket
+import ssl
 import struct
 import subprocess
 import threading
@@ -144,19 +145,22 @@ def steam_games():
 
 
 STREAM_BASE = "https://freehpgamer.taile72a68.ts.net:8490"
-MW_PROXY = "http://127.0.0.1:8492"  # Caddy proxy injects the no-PIN session
+MW_LOCAL = "https://127.0.0.1"  # MoonlightWeb direct: localhost = local privilege, no session/PIN
+_MW_TLS = ssl._create_unverified_context()  # MoonlightWeb self-signed cert on loopback
 _stream_cache = {"url": None, "at": 0.0}
 _app_link_cache = {}
 
 
 def _mw_json(path, body=None):
+    # Direct to MoonlightWeb on loopback (Dec 17, 2026): the proxy no
+    # longer injects a shared session (MW-BIND binds it to one browser),
+    # and loopback requests get local privilege without a session.
     req = urllib.request.Request(
-        MW_PROXY + path,
+        MW_LOCAL + path,
         data=json.dumps(body).encode() if body is not None else None,
-        headers={"Host": "freehpgamer.taile72a68.ts.net:8490",
-                 "Content-Type": "application/json"},
+        headers={"Content-Type": "application/json"},
         method="POST" if body is not None else "GET")
-    with urllib.request.urlopen(req, timeout=5) as resp:
+    with urllib.request.urlopen(req, timeout=5, context=_MW_TLS) as resp:
         return json.load(resp)
 
 

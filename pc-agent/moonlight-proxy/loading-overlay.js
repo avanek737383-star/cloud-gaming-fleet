@@ -117,6 +117,25 @@
     overlay.style.opacity = "0";
     setTimeout(function () { overlay.remove(); }, 350);
   }
+  // Pairing refusal surfacing (Dec 17, 2026): Andrew's Android launch
+  // sat at the truthful 95% cap while MoonlightWeb had already refused
+  // this browser's pairing key behind the overlay -- the red banner /
+  // PIN screen only appeared after a reload. If MoonlightWeb is asking
+  // for a PIN or refusing this browser, the curtain lifts immediately
+  // so that message is what Andrew sees, not a silent percent.
+  function refusalText(text) {
+    return /refused this browser|Pair it again with a PIN|Enter the PIN|PIN code/i
+      .test(text || "");
+  }
+  function checkRefusal() {
+    if (done) return false;
+    var main = document.getElementById("main-content");
+    if (main && refusalText(main.textContent)) {
+      gate = null; gateError = null; finish();
+      return true;
+    }
+    return false;
+  }
   function ready() {
     var main = document.getElementById("main-content");
     if (!main) return false;
@@ -182,7 +201,8 @@
   if (typeof module !== "undefined" && module.exports) {
     module.exports = { pointInPhone: pointInPhone,
                        isDesktopShortcut: isDesktopShortcut,
-                       mediaRectOf: mediaRectOf };
+                       mediaRectOf: mediaRectOf,
+                       refusalText: refusalText };
   }
   function streamEl() {
     return document.querySelector("video") ||
@@ -257,6 +277,7 @@
   }
   var watcher = setInterval(function () {
     build();
+    if (checkRefusal()) return;
     if (ready()) streamReady = true;
     if (Date.now() - gateCheckedAt > (done ? 2000 : 1000)) pollGate();
     maybeFinish();

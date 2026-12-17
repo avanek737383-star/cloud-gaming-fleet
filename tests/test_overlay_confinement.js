@@ -51,7 +51,7 @@ assert.strictEqual(androidSettings.stream_custom_width, 1178);
 assert.strictEqual(androidSettings.stream_custom_height, 2556);
 assert.strictEqual(androidSettings.others_off, true);
 assert.strictEqual(androidSettings.touch_pad_mode, "never");
-assert.strictEqual(androidSettings.touch_sensitivity, 1);
+assert.strictEqual(androidSettings.touch_sensitivity, 0.7);
 assert.strictEqual(androidSettings.hide_fs_handle, false);
 assert.strictEqual(androidSettings.stream_bitrate, 40000);
 assert.strictEqual(androidSettings.stream_bitrate_auto, false);

@@ -179,11 +179,16 @@ function Get-RectFractions($arranged) {
     # the overlay confinement test is in stream-frame coordinates.
     $bounds = $arranged.Bounds
     if (-not $bounds) { $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds }
+    $fx = ($arranged.X - $bounds.X) / $bounds.Width
+    $fy = ($arranged.Y - $bounds.Y) / $bounds.Height
+    $fw = $arranged.W / $bounds.Width; $fh = $arranged.H / $bounds.Height
+    # Clamp to frame: oversized window = full-frame rect, never the
+    # nonsense negative/>1 rect confinement choked on Dec 17, 2026.
+    $cx = [math]::Max(0, [math]::Min(1, $fx)); $cy = [math]::Max(0, [math]::Min(1, $fy))
     return [ordered]@{
-        x = [math]::Round(($arranged.X - $bounds.X) / $bounds.Width, 4)
-        y = [math]::Round(($arranged.Y - $bounds.Y) / $bounds.Height, 4)
-        w = [math]::Round($arranged.W / $bounds.Width, 4)
-        h = [math]::Round($arranged.H / $bounds.Height, 4) }
+        x = [math]::Round($cx, 4); y = [math]::Round($cy, 4)
+        w = [math]::Round([math]::Min(1 - $cx, $fw), 4)
+        h = [math]::Round([math]::Min(1 - $cy, $fh), 4) }
 }
 
 function Set-Taskbar($show) {
@@ -215,12 +220,14 @@ function Center-Phone($emu, $windows) {
     }
     $wa = $screen.WorkingArea
     if ($wa.Height -gt $wa.Width) {
-        # Portrait capture (virtual display): the phone FILLS it --
-        # iPhone looks like Android, nothing else (Andrew). AVD
-        # aspect 1440x3120 ~= iPhone 1178x2556, so fill both axes;
-        # emulator chrome is the only remainder.
-        $h = $wa.Height
-        $w = $wa.Width
+        # Portrait capture (virtual display): Android screen fills
+        # 100%, no borders (Andrew benchmark Dec 17, 2026). Use full
+        # Bounds (not WorkingArea -- taskbar strip was wallpaper at
+        # bottom) and oversize the window ~4% so title bar / window
+        # borders sit OFF-capture; only Android pixels remain.
+        $wa = $screen.Bounds
+        $h = [int]($wa.Height * 1.04)
+        $w = [int]($wa.Width * 1.04)
     } else {
         $h = $wa.Height
         $w = [int]($h * 1440 / 3120) + 56
@@ -234,7 +241,7 @@ function Center-Phone($emu, $windows) {
     [void][FleetWin]::GetWindowRect($emu.Hwnd, [ref]$r)
     $actualW = $r.R - $r.L; $actualH = $r.B - $r.T
     if ($wa.Height -gt $wa.Width -and $actualW -gt 0 -and
-        ($actualW -lt $wa.Width * 0.98 -or $actualH -lt $wa.Height * 0.98)) {
+        ($actualW -lt $wa.Width * 0.9 -or $actualH -lt $wa.Height * 0.9)) {
         # Emulator enforced its own aspect and shrank: ask oversize
         # by the shrink ratio so the actual window fills the capture.
         $scaleW = if ($actualW -gt 0) { $w / $actualW } else { 1 }
@@ -277,6 +284,7 @@ Log "arrange start launchAt=$LaunchAt"
 Write-Ready 'starting' 55 $false $null
 $booted = $false; $arranged = $null; $lastArrange = [DateTime]::MinValue
 $script:lastTopo = ''; $script:lastFill = [DateTime]::MinValue
+$script:fillAttempts = 0; $script:offStreak = 0
 while ((Get-Date) -lt $deadline) {
     if (Superseded) { Log 'superseded by newer launch; exiting'; exit 0 }
     $proc = Get-Process qemu-system-x86_64 -ErrorAction SilentlyContinue
@@ -338,22 +346,35 @@ while ((Get-Date) -lt $deadline) {
                         # desktop while the stream showed clutter
                         # (Dec 17, 2026 live test).
                         $topo = Get-Topology
+                        if ($topo.Sig -ne $script:lastTopo) {
+                            $script:lastTopo = $topo.Sig
+                            $script:fillAttempts = 0; $script:offStreak = 0
+                        }
                         $needsFill = $false
                         if ($topo.Portrait) {
-                            $pwa = $topo.Portrait.WorkingArea
+                            $pwa = $topo.Portrait.Bounds
                             $cx = $emu.L + $emu.W / 2; $cy = $emu.T + $emu.H / 2
                             if ($cx -lt $pwa.X -or $cx -gt $pwa.X + $pwa.Width -or
                                 $cy -lt $pwa.Y -or $cy -gt $pwa.Y + $pwa.Height -or
-                                $emu.W -lt $pwa.Width * 0.9 -or
-                                $emu.H -lt $pwa.Height * 0.9) { $needsFill = $true }
+                                $emu.W -lt $pwa.Width * 0.85 -or
+                                $emu.H -lt $pwa.Height * 0.85) { $needsFill = $true }
                         }
-                        if (($needsFill -or $topo.Sig -ne $script:lastTopo) -and
-                            ((Get-Date) - $script:lastFill).TotalSeconds -ge 2) {
-                            $script:lastTopo = $topo.Sig
+                        # Settled guard (Dec 17, 2026 violent vibration):
+                        # needsFill never cleared (emulator enforces its
+                        # aspect), so guard recentered every loop forever,
+                        # fighting the emulator. Now: 3 consecutive
+                        # off-target checks, 15s cooldown, max 3 attempts
+                        # per topology, then settled until topology
+                        # changes. Best-fit accepted, no vibration.
+                        if ($needsFill) { $script:offStreak++ } else { $script:offStreak = 0 }
+                        if ($script:offStreak -ge 3 -and $script:fillAttempts -lt 3 -and
+                            ((Get-Date) - $script:lastFill).TotalSeconds -ge 15) {
+                            $script:fillAttempts++; $script:offStreak = 0
                             $script:lastFill = Get-Date
-                            Log "topology/fill recenter: sig=$($topo.Sig) needsFill=$needsFill"
+                            Log "fill recenter attempt $($script:fillAttempts)/3 sig=$($topo.Sig)"
                             $arranged = Center-Phone $emu $windows
                             Write-Ready 'ready' 100 $true $null (Get-RectFractions $arranged)
+                            if ($script:fillAttempts -ge 3) { Log 'guard settled: best-fit accepted, no recenter loop' }
                         }
                         $fg = [FleetWin]::GetForegroundWindow()
                         if ($fg -ne $emu.Hwnd) {
@@ -363,8 +384,10 @@ while ((Get-Date) -lt $deadline) {
                                 [FleetWin]::keybd_event(0x1B, 0, 2, [IntPtr]::Zero)
                                 Log "shell UI foreground ($($fgWin.Class)/$($fgWin.Title)); Esc + refocus phone"
                             }
-                            $arranged = Center-Phone $emu $windows
-                            Write-Ready 'ready' 100 $true $null (Get-RectFractions $arranged)
+                            # Refocus ONLY -- full Center-Phone here was
+                            # half the vibration fight (Dec 17, 2026).
+                            [void][FleetWin]::BringWindowToTop($emu.Hwnd)
+                            [void][FleetWin]::SetForegroundWindow($emu.Hwnd)
                         }
                         $clip = New-Object FleetWin+RECT
                         $clip.L = $arranged.X; $clip.T = $arranged.Y

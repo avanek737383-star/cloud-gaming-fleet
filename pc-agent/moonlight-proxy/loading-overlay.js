@@ -26,7 +26,7 @@
       next.stream_custom_height = 2556;
       next.others_off = true;
       next.touch_pad_mode = "never";
-      next.touch_sensitivity = 1;
+      next.touch_sensitivity = 0.7;
       // Native portrait, no upscale blur (Andrew Dec 17, 2026):
       // custom 1178x2556 is exact on VD; named fps+size exempt
       // pixel-budget downscale; high bitrate, enhancement off.
@@ -82,7 +82,16 @@
   // overlay") -- direct touch needs no gesture legend over the phone.
   try {
     var hideStyle = document.createElement("style");
-    hideStyle.textContent = ".shortcuts-slide{display:none!important}";
+    hideStyle.textContent = ".shortcuts-slide{display:none!important}" +
+      (fleetSystem === "android" ?
+        // Benchmark (Andrew Dec 17): only X + Awake over 100% fullscreen
+        // Android. Hide SHARE/STOP header, video/canvas cover viewport
+        // (no letterbox/pillarbox); _computeMediaRect patched cover-aware
+        // in apply-loading-overlay.ps1 so touch mapping matches crop.
+        ".stream-header{display:none!important}" +
+        ".stream-overlay{background:#000!important}" +
+        ".stream-canvas-area{position:absolute!important;inset:0!important}" +
+        ".stream-video,.stream-canvas{width:100%!important;height:100%!important;object-fit:cover!important}" : "");
     (document.head || document.documentElement).appendChild(hideStyle);
   } catch (e) {}
   var EXPECTED_RESOURCES = 200;      // ~187 JS modules + CSS/locales/icons
@@ -560,6 +569,7 @@
     if (ready()) streamReady = true;
     if (Date.now() - gateCheckedAt > (done ? 2000 : 1000)) pollGate();
     maybeFinish();
+    if (done) showFleetControls();
     render();
   }, 150);
   // Honest timeout: never sit at a fake percent forever.

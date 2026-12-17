@@ -53,6 +53,13 @@ and are copied to `Y:\CloudGaming\` on the PC.
 
 ## Version
 
+1.0.28 — Dec 17, 2026. 100% fullscreen Android benchmark: only X +
+Awake over Android. SHARE/STOP header hidden, video/canvas cover-fit
+(no letterbox, touch mapping cover-aware), sensitivity 0.7, emulator
+oversized on full VD Bounds (title/borders off-capture, no wallpaper
+strips), guard settled (max 3 fill attempts/topology, refocus-only --
+recenter loop was the violent vibration).
+
 1.0.27 — Dec 17, 2026. Android VD gate + real drag. Live test:
 landscape desktop letterboxed, emulator small, swipes hypersensitive/
 horizontal dead, X/Awake lost. Root causes: MoonlightWeb disables VD

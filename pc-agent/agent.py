@@ -90,30 +90,51 @@ def gpu_info():
         return f"unknown ({exc})"
 
 
-STEAM_APPS = r"C:\Program Files (x86)\Steam\steamapps"
+STEAM_ROOT = r"C:\Program Files (x86)\Steam"
 STEAM_SKIP = {"228980"}  # Steamworks Common Redistributables
 
 
-def steam_games():
-    """Installed Steam games from appmanifests — hub renders one
-    launch button per game, so new installs appear automatically."""
-    games = []
-    try:
-        names = os.listdir(STEAM_APPS)
-    except OSError:
-        return games
-    for fn in names:
-        if not (fn.startswith("appmanifest_") and fn.endswith(".acf")):
-            continue
+def steam_library_apps():
+    """steamapps dirs for every Steam library, from libraryfolders.vdf
+    (both copies), always including the install-dir library."""
+    roots = [STEAM_ROOT]
+    for vdf in (os.path.join(STEAM_ROOT, "steamapps", "libraryfolders.vdf"),
+                os.path.join(STEAM_ROOT, "config", "libraryfolders.vdf")):
         try:
-            text = open(os.path.join(STEAM_APPS, fn), encoding="utf-8",
-                        errors="ignore").read()
+            text = open(vdf, encoding="utf-8", errors="ignore").read()
         except OSError:
             continue
-        appid = re.search(r'"appid"\s+"(\d+)"', text)
-        name = re.search(r'"name"\s+"([^"]+)"', text)
-        if appid and name and appid.group(1) not in STEAM_SKIP:
-            games.append({"appid": appid.group(1), "name": name.group(1)})
+        for path in re.findall(r'"path"\s+"([^"]+)"', text):
+            root = path.replace(chr(92)*2, chr(92))
+            if root not in roots:
+                roots.append(root)
+    return [os.path.join(r, "steamapps") for r in roots]
+
+
+def steam_games():
+    """Installed Steam games from appmanifests across all libraries —
+    hub renders one launch button per game, so new installs (and
+    library moves, e.g. C:->Y: Dec 16, 2026) appear automatically."""
+    games, seen = [], set()
+    for apps in steam_library_apps():
+        try:
+            names = os.listdir(apps)
+        except OSError:
+            continue
+        for fn in names:
+            if not (fn.startswith("appmanifest_") and fn.endswith(".acf")):
+                continue
+            try:
+                text = open(os.path.join(apps, fn), encoding="utf-8",
+                            errors="ignore").read()
+            except OSError:
+                continue
+            appid = re.search(r'"appid"\s+"(\d+)"', text)
+            name = re.search(r'"name"\s+"([^"]+)"', text)
+            if (appid and name and appid.group(1) not in STEAM_SKIP
+                    and appid.group(1) not in seen):
+                seen.add(appid.group(1))
+                games.append({"appid": appid.group(1), "name": name.group(1)})
     return sorted(games, key=lambda g: g["name"].lower())
 
 

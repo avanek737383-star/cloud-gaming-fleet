@@ -184,9 +184,11 @@ def test_steam_card():
     assert agent.LAUNCH["steam/tmodloader"]["args"] == ["-applaunch", "1281930"]
     assert "steam" not in agent.KILL  # Stop leaves Steam/downloads running
     assert callable(agent.steam_games)
+    assert callable(agent.steam_library_apps)  # all libraries, not just C:
     assert "228980" in agent.STEAM_SKIP
     src = open(os.path.join(ROOT, "pc-agent", "agent.py"), encoding="utf-8").read()
     assert '"-applaunch", game_id[3:]' in src  # dynamic per-game launch
+    assert "libraryfolders.vdf" in src  # scan every library (Y: move Dec 16)
     html = open(os.path.join(ROOT, "hub", "index.html"), encoding="utf-8").read()
     assert "steamGames" in html and '"app" + g.appid' in html
 

@@ -97,22 +97,62 @@
     "adb-connected": "Android booting", "boot-completed": "Almost ready"
   };
 
+  // Percent pacing (Andrew Dec 17, 2026): percent loaded to 95
+  // super quick then hung -- resources + already-booted milestones
+  // front-loaded everything, then the real wait (pairing/stream
+  // connect) had no percent left. Display percent now eases toward
+  // a phase-weighted target at a bounded rate, spread across real
+  // milestones: page load 0-20, pairing 20-30, launch lifecycle
+  // 30-55, Android boot 55-85, video connect 85-99, 100 only on a
+  // decoded frame. Phase text always names the current phase.
+  var displayPct = 0, pairingPhase = false, lastPaceAt = 0;
+  function phaseTarget(stage, gatePercent, resourcePct, hasVideo) {
+    if (hasVideo) return 100;
+    var load = Math.min(20, Math.round((resourcePct || 0) * 0.2));
+    if (!stage) return pairingPhase ? Math.max(load, 25) : load;
+    var lifecycle = { "stopping-previous": 35, cooldown: 42,
+                      launching: 50, "window-wait": 55 };
+    if (lifecycle[stage]) return lifecycle[stage];
+    var android = { starting: 58, "emulator-running": 65,
+                    "window-found": 70, "clutter-hidden": 74,
+                    "centered-focused": 78, "adb-connected": 82,
+                    "boot-completed": 85 };
+    if (android[stage]) return android[stage];
+    if (stage === "ready") return 92;  // host ready, video connecting
+    return Math.max(load, Math.min(85, gatePercent || 0));
+  }
+  function paceStep(display, target, elapsedMs) {
+    // Bounded rise by TIME (render fires per resource event, so a
+    // per-render step would jump): +1% per 150ms spreads 0->95 over
+    // ~14s minimum instead of jumping then hanging. Never backward;
+    // completion jumps straight to 100.
+    if (target >= 100) return 100;
+    if (display >= target) return display;
+    var rise = Math.max(0, Math.floor((elapsedMs || 0) / 150));
+    return Math.min(target, display + rise);
+  }
+  function phaseText() {
+    if (pairingPhase) return "Pairing this device";
+    if (gate && STAGE_TEXT[gateStage]) return STAGE_TEXT[gateStage];
+    if (gateStage === "ready") return "Connecting video";
+    if (streamReady) return "Connecting video";
+    return "Loading stream";
+  }
   function render() {
     if (!overlay || done) return;
+    var target = phaseTarget(gate ? gateStage : (gateStage === "ready" ? "ready" : null),
+                             gatePct, pct, false);
+    var now = Date.now();
+    displayPct = paceStep(displayPct, target,
+                          lastPaceAt ? now - lastPaceAt : 150);
+    lastPaceAt = now;
     if (gateError) {
       label.textContent = gateError;
-      bar.style.width = Math.min(gatePct, 95) + "%";
+      bar.style.width = displayPct + "%";
       return;
     }
-    if (gate && streamReady) {
-      var shown = Math.max(pct, Math.min(gatePct, 95));
-      label.textContent = (STAGE_TEXT[gateStage] || "Loading") +
-        "… " + shown + "%";
-      bar.style.width = shown + "%";
-      return;
-    }
-    label.textContent = "Loading stream… " + pct + "%";
-    bar.style.width = pct + "%";
+    label.textContent = phaseText() + "\u2026 " + displayPct + "%";
+    bar.style.width = displayPct + "%";
   }
   function pollGate() {
     gateCheckedAt = Date.now();
@@ -148,7 +188,11 @@
           // lift the curtain mid-launch: require confirmation.
           idleStreak += 1;
           if (idleStreak >= 2) { gate = null; maybeFinish(); }
-        } else { idleStreak = 0; gate = null; maybeFinish(); }
+        } else {
+          idleStreak = 0; gate = null;
+          if (d.ready && d.system) gateStage = "ready";
+          maybeFinish();
+        }
         render();
       })
       .catch(function () {
@@ -185,6 +229,7 @@
     if (done || !overlay) return;
     done = true;
     pct = 100;
+    displayPct = 100;
     label.textContent = "Loading stream… 100%";
     bar.style.width = "100%";
     overlay.style.opacity = "0";
@@ -216,7 +261,7 @@
       sessionStorage.setItem("fleet-autopair-at", String(Date.now()));
     } catch (e) { /* storage unavailable: still try once */ }
     autopairStarted = true;
-    if (label) label.textContent = "Pairing this device\u2026";
+    pairingPhase = true; render();
     var identity = null, cryptoMod = null;
     import("/js/util/pairingCrypto.js")
       .then(function (m) { cryptoMod = m; return m.loadOrCreateIdentity(); })
@@ -364,7 +409,8 @@
                        isDesktopShortcut: isDesktopShortcut,
                        mediaRectOf: mediaRectOf,
                        refusalText: refusalText,
-                       fleetSettingsFor: fleetSettingsFor };
+                       fleetSettingsFor: fleetSettingsFor,
+                       phaseTarget: phaseTarget, paceStep: paceStep };
   }
   function streamEl() {
     return document.querySelector("video") ||
@@ -449,7 +495,7 @@
   // Honest timeout: never sit at a fake percent forever.
   setTimeout(function () {
     if (!done && label && !gate) {
-      label.textContent = "Still loading (" + pct + "%) — if this sticks, reload or check FREEHPGAMER.";
+      label.textContent = "Still loading (" + displayPct + "%) — if this sticks, reload or check FREEHPGAMER.";
     }
   }, 30000);
   // Gate timeout: clear error, never a silent hang or fake 100%.

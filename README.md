@@ -53,6 +53,14 @@ and are copied to `Y:\CloudGaming\` on the PC.
 
 ## Version
 
+1.0.26 — Dec 17, 2026. Percent pacing + synchronous preset.
+Andrew: percent loaded to 95 super quick then hung. Display percent
+now eases by time toward a phase-weighted target (load 0-20,
+pairing 20-30, lifecycle 30-55, Android boot 55-85, video connect
+85-99, 100 only on a decoded frame) with current phase text.
+Overlay script tag is synchronous so per-system settings preset
+runs before the app reads them (async raced auto-launch).
+
 1.0.25 — Dec 17, 2026. Android portrait + direct touch, per Andrew
 live test: stream was a landscape Windows desktop, emulator small
 center, mouse cursor, Teams/widgets/Zoom visible, touch-controls

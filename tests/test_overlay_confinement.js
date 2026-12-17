@@ -58,4 +58,16 @@ assert.strictEqual(restored.stream_resolution, "auto");
 assert.strictEqual(m.fleetSettingsFor("cemu", {}), null);
 console.log("fleet settings preset ok");
 
+// Percent pacing: phase-weighted, time-bounded, never front-loaded.
+assert.strictEqual(m.phaseTarget(null, 0, 95, false), 19);
+assert.strictEqual(m.phaseTarget("stopping-previous", 10, 95, false), 35);
+assert.strictEqual(m.phaseTarget("starting", 55, 95, false), 58);
+assert.strictEqual(m.phaseTarget("boot-completed", 95, 95, false), 85);
+assert.strictEqual(m.phaseTarget("ready", 100, 95, false), 92);
+assert.strictEqual(m.phaseTarget("ready", 100, 95, true), 100);
+assert.strictEqual(m.paceStep(0, 95, 150), 1);
+assert.strictEqual(m.paceStep(0, 95, 0), 0);
+assert.strictEqual(m.paceStep(90, 85, 10000), 90);
+assert.strictEqual(m.paceStep(50, 100, 0), 100);
+console.log("percent pacing ok");
 process.exit(0);

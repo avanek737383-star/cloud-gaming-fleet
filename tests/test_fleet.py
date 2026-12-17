@@ -118,14 +118,14 @@ def test_android_is_real_google_image():
 
 def test_stream_auto_launch_no_pin():
     # One tap: hub opens the MoonlightWeb #go= app link and launches
-    # the game. Per-device session (Dec 17, 2026): pair once with a
-    # PIN, cookie carries later taps. The Dec 16 shared injected
+    # the game. Per-device session auto-paired, no PIN anywhere
+    # (Dec 17, 2026): cookie carries later taps. The Dec 16 shared injected
     # session broke: MW-BIND binds a session to one browser's key.
     catalog = json.load(open(os.path.join(ROOT, "catalog.json"), encoding="utf-8"))
     assert catalog["pc"]["stream_url"].endswith("/#go=c0cXDKWDU2")  # fallback; agent resolves fresh by name
     html = open(os.path.join(ROOT, "hub", "index.html"), encoding="utf-8").read()
     assert "window.open(streamUrl || catalog.pc.stream_url" in html
-    assert "pair this browser once with a PIN" in html
+    assert "no PIN, pairing happens automatically" in html
     caddy = open(os.path.join(ROOT, "pc-agent", "moonlight-proxy", "Caddyfile"),
                  encoding="utf-8").read()
     assert "session.caddy" not in caddy
@@ -447,3 +447,16 @@ def test_readiness_write_atomic_and_emu_window_filter():
     overlay = open(os.path.join(ROOT, "pc-agent", "moonlight-proxy",
                                 "loading-overlay.js"), encoding="utf-8").read()
     assert "idleStreak" in overlay
+
+
+def test_autopair_no_pin_anywhere():
+    overlay = open(os.path.join(
+        ROOT, "pc-agent/moonlight-proxy/loading-overlay.js"),
+        encoding="utf-8").read()
+    assert "/autopair" in overlay and "/api/auth/validate" in overlay
+    assert "public_key" in overlay  # browser MW-BIND key registered
+    agent_src = open(os.path.join(ROOT, "pc-agent/agent.py"),
+                     encoding="utf-8").read()
+    assert '"/autopair"' in agent_src and "pin/generate" in agent_src
+    hub = open(os.path.join(ROOT, "hub/index.html"), encoding="utf-8").read()
+    assert "pair this browser once with a PIN" not in hub

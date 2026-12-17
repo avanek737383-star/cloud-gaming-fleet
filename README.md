@@ -25,9 +25,11 @@ and are copied to `Y:\CloudGaming\` on the PC.
   the NOT PAIRED box is the Sunshine fallback host). Tapping a game in
   the hub opens that link in a new tab and launches the game, so one
   tap lands in the stream; the hub tab stays alive behind it for gyro.
-  Per-device session: pair each browser once with a PIN
-  (pc-agent/moonlight-proxy/mint-session.ps1 prints one), then its
-  cookie carries hub taps straight in for ~90 days. The Dec 16 shared
+  Per-device session, auto-paired with no PIN anywhere (1.0.24): the
+  overlay pairs a new browser behind the loading curtain (agent mints
+  a PIN server-side via localhost admin, overlay validates it with the
+  browser's own MW-BIND key, page reloads signed in), then its cookie
+  carries hub taps straight in for ~90 days. The Dec 16 shared
   injected session broke Dec 17: MoonlightWeb MW-BIND binds a session
   to the first browser pairing key, refusing every other browser.
   Internet link stays OFF; tailnet only.
@@ -50,6 +52,17 @@ and are copied to `Y:\CloudGaming\` on the PC.
 | PC Desktop | MoonlightWeb/Steam | Live |
 
 ## Version
+
+1.0.24 — Dec 17, 2026. No PIN anywhere, per Andrew. MoonlightWeb
+fundamentally pairs each browser once (MW-BIND key registered at PIN
+login), so the fleet automates that pairing behind the loading
+curtain: the tailnet-only PC agent's POST /autopair mints a PIN via
+the localhost admin API (rate-limited; admin keys/writes still blocked
+at the proxy, stream still tailnet-only), the overlay validates it
+immediately with this browser's own pairing key and reloads signed
+in. Andrew never sees or types a PIN; a failed auto-pair lifts the
+curtain to MoonlightWeb's PIN screen as honest fallback.
+mint-session.ps1 remains a manual fallback only.
 
 1.0.23 — Dec 17, 2026. Pairing refusal fix: Andrew's iPhone Android
 launch sat at the overlay's 95% cap, then "This host refused this

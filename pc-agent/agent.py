@@ -5,6 +5,9 @@ Tailnet-only HTTP/WebSocket agent:
   GET  /status   processes, GPU, game files present, gyro clients
   POST /launch   {"system": "dolphin", "game": "mkwii"}
   POST /stop     kill the running emulator/game, release the GPU flag
+  POST /autopair mint a MoonlightWeb pairing PIN (tailnet-only agent;
+                 overlay validates it behind the curtain, Andrew never
+                 sees or types a PIN -- Dec 17, 2026 preference)
   WS   /gyro     iPhone devicemotion JSON -> DSU (Cemuhook) UDP for emulators
 
 GUI apps must run in the interactive desktop session, not SSH session 0,
@@ -195,6 +198,39 @@ def app_link(name):
     except Exception:
         return None
 
+
+
+# Auto-pair (Dec 17, 2026): Andrew wants no PIN anywhere. MoonlightWeb
+# fundamentally pairs each browser (MW-BIND key registered at PIN login),
+# so the fleet automates that pairing behind the loading curtain: this
+# tailnet-only agent mints a PIN via the localhost admin API, the overlay
+# immediately validates it with this browser's own pairing key, and the
+# page reloads signed in. Admin itself stays localhost-only (proxy blocks
+# admin keys/writes); this endpoint can only mint a single pairing PIN,
+# rate-limited, and is reachable only via Tailscale Serve on the tailnet.
+_AUTOPAIR_LOCK = threading.Lock()
+_AUTOPAIR_TIMES = []
+
+def autopair_pin():
+    now = time.time()
+    with _AUTOPAIR_LOCK:
+        _AUTOPAIR_TIMES[:] = [t for t in _AUTOPAIR_TIMES if now - t < 60]
+        if len(_AUTOPAIR_TIMES) >= 6:
+            return {"ok": False, "error": "rate limited"}, 429
+        _AUTOPAIR_TIMES.append(now)
+    try:
+        token = _mw_json("/api/admin/token")["token"]
+        req = urllib.request.Request(
+            MW_LOCAL + "/api/admin/pin/generate", data=b"{}",
+            headers={"Content-Type": "application/json",
+                     "X-MW-Admin-Key": token}, method="POST")
+        with urllib.request.urlopen(req, timeout=5, context=_MW_TLS) as resp:
+            pin = json.load(resp)["pin"]
+        if not re.fullmatch(r"\d{6}", str(pin)):
+            raise ValueError("bad pin")
+        return {"ok": True, "pin": pin}, 200
+    except Exception as e:
+        return {"ok": False, "error": str(e)}, 502
 
 _vd_cache = {"at": 0.0, "value": None}
 
@@ -880,6 +916,9 @@ class Handler(BaseHTTPRequestHandler):
             self._json(launch(body.get("system", ""), body.get("game", "")))
         elif self.path == "/stop":
             self._json(stop())
+        elif self.path == "/autopair":
+            obj, code = autopair_pin()
+            self._json(obj, code)
         else:
             self._json({"ok": False, "error": "not found"}, 404)
 

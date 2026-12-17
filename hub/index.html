@@ -71,7 +71,7 @@
 </head>
 <body>
 <h1>🎮 Cloud Gaming</h1>
-<div class="sub">FREEHPGAMER does the work, your iPhone is the controller. Tap a game and it launches straight into the stream — pair this browser once with a PIN, then straight in.</div>
+<div class="sub">FREEHPGAMER does the work, your iPhone is the controller. Tap a game and it launches straight into the stream — no PIN, pairing happens automatically.</div>
 <div id="status">Checking the PC…</div>
 <div class="row">
   <a class="btn" id="stream" href="#" target="_blank" rel="noopener">▶ Open stream</a>
@@ -146,7 +146,7 @@ async function launch(system, game) {
   // (so iOS doesn't popup-block it) — its #go= app link auto-starts
   // Display 1, the desktop the game launches on — then tell the PC to
   // launch. The hub tab stays alive behind the stream, so gyro keeps
-  // streaming. Per-device MoonlightWeb session: pair once with a PIN,
+  // streaming. Per-device MoonlightWeb session: auto-pair, no PIN,
   // then the cookie carries hub taps straight in (Dec 17, 2026).
   const streamTab = window.open(streamUrl || catalog.pc.stream_url, "_blank");
   toast("Launching — stream opening ▶");

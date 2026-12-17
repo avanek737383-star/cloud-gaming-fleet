@@ -127,11 +127,91 @@
     return /refused this browser|Pair it again with a PIN|Enter the PIN|PIN code/i
       .test(text || "");
   }
+  // Auto-pair (Dec 17, 2026): Andrew wants no PIN anywhere. MoonlightWeb
+  // pairs each browser once (MW-BIND), so do that pairing behind this
+  // curtain: the tailnet-only PC agent mints a PIN server-side, we
+  // validate it immediately with this browser's own pairing key, then
+  // reload signed in. Andrew never sees or types a PIN. One attempt per
+  // two minutes per tab; if it fails, the curtain lifts and MoonlightWeb's
+  // own PIN screen is the honest fallback.
+  var autopairStarted = false;
+  function autopair() {
+    if (autopairStarted) return;
+    try {
+      var last = +(sessionStorage.getItem("fleet-autopair-at") || 0);
+      if (Date.now() - last < 120000) return;
+      sessionStorage.setItem("fleet-autopair-at", String(Date.now()));
+    } catch (e) { /* storage unavailable: still try once */ }
+    autopairStarted = true;
+    if (label) label.textContent = "Pairing this device\u2026";
+    var identity = null, cryptoMod = null;
+    import("/js/util/pairingCrypto.js")
+      .then(function (m) { cryptoMod = m; return m.loadOrCreateIdentity(); })
+      .catch(function () { return null; })
+      .then(function (id) {
+        identity = id;
+        return fetch("https://freehpgamer.taile72a68.ts.net:8491/autopair",
+                     { method: "POST", cache: "no-store" });
+      })
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (!d || !d.ok || !d.pin) throw new Error("autopair mint failed");
+        var ua = navigator.userAgent || "";
+        var name = /iPhone/.test(ua) ? "iPhone" :
+                   /iPad/.test(ua) ? "iPad" :
+                   /Macintosh/.test(ua) ? "Mac" :
+                   /Android/.test(ua) ? "Android" : "Browser";
+        return fetch("/api/auth/validate", {
+          method: "POST", cache: "no-store",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            pin: d.pin, machine_name: name + " (auto-paired)",
+            remember: true,
+            public_key: identity ? identity.publicKeyBase64 : undefined
+          })
+        });
+      })
+      .then(function (r) {
+        if (!r.ok) throw new Error("autopair validate " + r.status);
+        return r.json().catch(function () { return {}; });
+      })
+      .then(function (resp) {
+        if (resp && resp.host_public_key && cryptoMod) {
+          return cryptoMod.rememberHostIdentity(
+            resp.host_public_key, resp.host_id).catch(function () {});
+        }
+      })
+      .then(function () { location.reload(); })
+      .catch(function () {
+        // Honest fallback: lift the curtain, PIN screen shows.
+        gate = null; gateError = null; finish();
+      });
+  }
+  function checkAuth() {
+    fetch("/api/auth/status", { cache: "no-store" })
+      .then(function (r) { return r.json(); })
+      .then(function (st) {
+        if (st && !st.authenticated && !st.is_localhost && !st.admin_locked) {
+          autopair();
+        }
+      })
+      .catch(function () { /* refusal check below is the backstop */ });
+  }
   function checkRefusal() {
     if (done) return false;
     var main = document.getElementById("main-content");
     if (main && refusalText(main.textContent)) {
-      gate = null; gateError = null; finish();
+      // Pair behind the curtain instead of showing the PIN screen;
+      // autopair() itself lifts the curtain if pairing fails or was
+      // already attempted moments ago.
+      var last = 0;
+      try { last = +(sessionStorage.getItem("fleet-autopair-at") || 0); }
+      catch (e) {}
+      if (autopairStarted || Date.now() - last >= 120000) {
+        autopair();
+      } else {
+        gate = null; gateError = null; finish();
+      }
       return true;
     }
     return false;
@@ -275,6 +355,7 @@
   } else {
     build();
   }
+  checkAuth();
   var watcher = setInterval(function () {
     build();
     if (checkRefusal()) return;

@@ -952,6 +952,27 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == "/autopair":
             obj, code = autopair_pin()
             self._json(obj, code)
+        elif self.path == "/diag":
+            # Overlay diagnostic beacon (Dec 17, 2026 white page):
+            # Andrew's iPhone loaded the stream shell but no stream
+            # session ever started and no auth fetch reached
+            # MoonlightWeb, so server logs alone could not say where
+            # the page stalled. The overlay beacons its own state
+            # here; bounded fields only, never credentials/PINs.
+            try:
+                keep = {k: body.get(k) for k in (
+                    "ev", "system", "authOk", "done", "streamReady",
+                    "mwBooted", "videoW", "videoH", "readyState",
+                    "pinVisible", "gateStage", "pct", "ua")
+                    if k in body}
+                with open(os.path.join(ROOT, "overlay-diag.log"),
+                          "a", encoding="utf-8") as f:
+                    f.write("%s %s\n" % (
+                        time.strftime("%Y-%m-%d %H:%M:%S"),
+                        json.dumps(keep)[:600]))
+            except OSError:
+                pass
+            self._json({"ok": True})
         else:
             self._json({"ok": False, "error": "not found"}, 404)
 

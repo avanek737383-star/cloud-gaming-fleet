@@ -28,6 +28,16 @@
 :8492 {
 	bind 127.0.0.1
 	encode gzip
+	# Access log (Dec 17, 2026 white page): Andrew's iPhone loaded
+	# the shell but no stream session started; without this log
+	# there was no record of which modules/API calls arrived.
+	log {
+		output file C:/AI/cloud-gaming-fleet/moonlight-proxy/access.log {
+			roll_size 10mb
+			roll_keep 3
+		}
+		format json
+	}
 
 	# Admin stays on the PC itself: a paired streaming session must
 	# never be a path to admin keys, certificates, or admin writes
@@ -67,10 +77,21 @@
 		reverse_proxy http://127.0.0.1:8491
 	}
 
+	# Overlay diagnostic beacon -> agent overlay-diag.log.
+	@diag path /fleet/diag
+	handle @diag {
+		rewrite * /diag
+		reverse_proxy http://127.0.0.1:8491
+	}
+
 	@static path /js/* /css/* /assets/* /locales/*
 	handle @static {
 		root * C:/AI/cloud-gaming-fleet/moonlight-proxy/static
-		header Cache-Control "public, max-age=3600, stale-while-revalidate=86400"
+		# Revalidate every load (Dec 17, 2026): 1h + stale-while-
+		# revalidate let Safari run a stale module graph against a
+		# fresh shell -- white page, no stream. ETag 304s keep it
+		# fast without ever serving stale code.
+		header Cache-Control "no-cache"
 		file_server {
 			precompressed gzip
 		}

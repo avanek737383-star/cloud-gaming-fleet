@@ -753,6 +753,32 @@
     build();
   }
   checkAuth();
+  // Diagnostic beacon (Dec 17, 2026 white page): server logs showed
+  // the shell loading on Andrew's iPhone but no auth fetch and no
+  // stream session, so the stall point was invisible. Beacon overlay
+  // state to the agent (same-origin via Caddy) on load and every
+  // 10 s until done; state only, never credentials.
+  function diagBeacon(ev) {
+    try {
+      var v = document.querySelector("video");
+      fetch("/fleet/diag", { method: "POST", cache: "no-store",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ev: ev, system: fleetSystem,
+          authOk: authOk, done: done, streamReady: streamReady,
+          mwBooted: !!window.mwBooted,
+          videoW: v ? v.videoWidth : 0, videoH: v ? v.videoHeight : 0,
+          readyState: v ? v.readyState : -1,
+          pinVisible: pinPageVisible(), gateStage: gateStage,
+          pct: displayPct,
+          ua: (navigator.userAgent || "").slice(0, 80) }) })
+        .catch(function () {});
+    } catch (e) {}
+  }
+  diagBeacon("load");
+  var diagTimer = setInterval(function () {
+    diagBeacon("tick");
+    if (done) clearInterval(diagTimer);
+  }, 10000);
   var watcher = setInterval(function () {
     build();
     checkAuth();

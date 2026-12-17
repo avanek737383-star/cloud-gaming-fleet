@@ -235,3 +235,13 @@ def test_phone_rotation_drives_android():
     assert "EMULATOR_SENSORS.send_gravity" in agent_src
     hub = open(os.path.join(ROOT, "hub", "index.html"), encoding="utf-8").read()
     assert "screen.orientation.angle" in hub
+
+
+def test_hub_cards_responsive_grid():
+    html = open(os.path.join(ROOT, "hub", "index.html"), encoding="utf-8").read()
+    assert "#cards { display: grid; grid-template-columns: minmax(0, 1fr);" in html
+    assert "@media (min-width: 900px)" in html
+    assert "#cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }" in html
+    assert "@media (min-width: 1400px)" in html
+    assert "#cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }" in html
+    assert "max-width: 1680px" in html  # no ultra-wide stretch / overflow

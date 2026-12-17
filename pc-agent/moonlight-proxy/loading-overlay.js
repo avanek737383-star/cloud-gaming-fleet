@@ -3,6 +3,66 @@
 // the way the moment the stream UI actually appears.
 (function () {
   "use strict";
+
+  // Android portrait + direct touch (Andrew live test Dec 17, 2026):
+  // MoonlightWeb's device size is forced landscape, so the virtual
+  // display was a landscape Windows desktop with the emulator small
+  // in the middle, mouse-cursor input, Teams/widgets visible. For
+  // Android, preset this browser's MoonlightWeb settings BEFORE the
+  // app reads them: custom portrait 1178x2556 (iPhone shape, even
+  // dims), touch_screen (tap = touch at that spot, no cursor),
+  // others_off (physical screens dark, VD only), no on-screen
+  // touch-pad, fullscreen on start. Other systems restore Auto +
+  // mouse. Hub passes &fleet=<system> in the hash; a direct resume
+  // is caught by the readiness poll (preset + one reload).
+  function fleetSettingsFor(system, existing) {
+    var cur = existing || {};
+    var next = {};
+    for (var k in cur) next[k] = cur[k];
+    if (system === "android") {
+      next.touch_screen = true;
+      next.stream_resolution = "custom";
+      next.stream_custom_width = 1178;
+      next.stream_custom_height = 2556;
+      next.others_off = true;
+      next.touch_pad_mode = "never";
+      next.fullscreen_on_start = true;
+      next.fleet_managed_system = "android";
+    } else if (cur.fleet_managed_system === "android") {
+      next.touch_screen = false;
+      next.stream_resolution = "auto";
+      next.touch_pad_mode = "auto";
+      next.others_off = true;
+      next.fullscreen_on_start = true;
+      next.fleet_managed_system = system || "other";
+    } else {
+      return null;
+    }
+    return JSON.stringify(next) === JSON.stringify(cur) ? null : next;
+  }
+  function applyFleetSettings(system) {
+    try {
+      var raw = localStorage.getItem("mw-streaming-settings");
+      var cur = raw ? JSON.parse(raw) : {};
+      var next = fleetSettingsFor(system, cur);
+      if (!next) return false;
+      localStorage.setItem("mw-streaming-settings", JSON.stringify(next));
+      return true;
+    } catch (e) { return false; }
+  }
+  var fleetSystem = null;
+  try {
+    var fm = /[#&]fleet=([a-z-]+)/.exec(location.hash || "");
+    if (fm) fleetSystem = fm[1];
+  } catch (e) {}
+  if (fleetSystem) applyFleetSettings(fleetSystem);
+  // No touch-controls help slide (Andrew: "we don't need this
+  // overlay") -- direct touch needs no gesture legend over the phone.
+  try {
+    var hideStyle = document.createElement("style");
+    hideStyle.textContent = ".shortcuts-slide{display:none!important}";
+    (document.head || document.documentElement).appendChild(hideStyle);
+  } catch (e) {}
   var EXPECTED_RESOURCES = 200;      // ~187 JS modules + CSS/locales/icons
   var EXPECTED_BYTES = 1200000;      // gzipped first-load ballpark
   var seen = 0, bytes = 0, pct = 0, done = false, overlay = null, label = null, bar = null;
@@ -64,6 +124,19 @@
         gateFailures = 0;
         var age = Date.now() / 1000 - (d.at || 0);
         confineSystem = (d.system && CONFINED[d.system]) ? d.system : null;
+        if (d.system && d.system !== fleetSystem) {
+          // Direct resume (no hub hash): settings were read at page
+          // load, so preset for the live system and reload once.
+          var reloadKey = "fleet-preset-" + d.system + "-" + (d.at || 0);
+          var already = false;
+          try { already = !!sessionStorage.getItem(reloadKey); } catch (e) {}
+          if (!already && applyFleetSettings(d.system)) {
+            try { sessionStorage.setItem(reloadKey, "1"); } catch (e) {}
+            location.reload();
+            return;
+          }
+          fleetSystem = d.system;
+        }
         phoneRect = (d.system === "android" && d.rect) ? d.rect : null;
         if (d.system && !d.ready && age < 360) {
           gate = d;
@@ -217,10 +290,18 @@
     return false;
   }
   function ready() {
+    // Stream view main-content is nearly textless (canvas + chrome),
+    // so text length sat at the 95% cap after the stream was live
+    // (Dec 17, 2026). A decoded video frame, or the stream chrome
+    // (SHARE/STOP) over a canvas, is the real reveal signal.
+    var v = document.querySelector("video");
+    if (v && v.videoWidth > 0) return true;
+    var bodyText = (document.body && document.body.textContent) || "";
+    if (document.querySelector("canvas") && /\bSTOP\b/.test(bodyText))
+      return true;
     var main = document.getElementById("main-content");
     if (!main) return false;
-    var text = (main.textContent || "").trim();
-    return text.length > 20;  // stream UI has rendered
+    return (main.textContent || "").trim().length > 20;
   }
   function build() {
     if (overlay || !document.body) return;
@@ -282,7 +363,8 @@
     module.exports = { pointInPhone: pointInPhone,
                        isDesktopShortcut: isDesktopShortcut,
                        mediaRectOf: mediaRectOf,
-                       refusalText: refusalText };
+                       refusalText: refusalText,
+                       fleetSettingsFor: fleetSettingsFor };
   }
   function streamEl() {
     return document.querySelector("video") ||

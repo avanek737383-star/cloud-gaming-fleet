@@ -120,26 +120,57 @@ function Get-EmulatorPids {
     return $ids
 }
 
+$script:minimizedOnce = @{}
 function Hide-Clutter($windows) {
+    # Andrew live test Dec 17, 2026: Teams window, desktop widgets
+    # and a Zoom toast were all visible around the emulator. In an
+    # Android session NOTHING but the phone belongs on screen:
+    # minimize every visible titled window that is not the emulator
+    # (shell desktop/tray excluded -- the filled phone covers them),
+    # hide emulator console/extended-controls. Log once per window
+    # (the 500ms guard loop otherwise spams the log forever).
     $hidden = 0
     $emuPids = Get-EmulatorPids
     foreach ($w in $windows) {
-        $pn = (Get-Process -Id $w.Pid -ErrorAction SilentlyContinue).ProcessName
         if ($w.Title -match '^Android Emulator') { continue }
-        if ($w.Title -match 'HP Support Assistant' -or $pn -eq 'chrome') {
-            [void][FleetWin]::ShowWindow($w.Hwnd, 6)  # SW_MINIMIZE
-            $hidden++; Log "minimized clutter: $pn [$($w.Title)]"
-        } elseif ($w.Title -match 'Extended controls') {
+        if ($w.Class -match 'Shell_TrayWnd|Progman|WorkerW|Shell_SecondaryTrayWnd') { continue }
+        $pn = (Get-Process -Id $w.Pid -ErrorAction SilentlyContinue).ProcessName
+        $key = "$($w.Hwnd)|$($w.Title)"
+        if ($w.Title -match 'Extended controls') {
             [void][FleetWin]::ShowWindow($w.Hwnd, 0)  # phone only
-            $hidden++; Log "hid extended controls"
+            $hidden++
+            if (-not $script:minimizedOnce[$key]) {
+                $script:minimizedOnce[$key] = $true; Log "hid extended controls"
+            }
         } elseif (($emuPids -contains $w.Pid) -or
                   $w.Title -match 'netsim|android-launch' -or
                   ($w.Class -match 'ConsoleWindowClass|CASCADIA' -and $w.Title -match 'emulator')) {
             [void][FleetWin]::ShowWindow($w.Hwnd, 0)  # SW_HIDE console spam
-            $hidden++; Log "hid console: pid=$($w.Pid) class=$($w.Class) [$($w.Title)]"
+            $hidden++
+            if (-not $script:minimizedOnce[$key]) {
+                $script:minimizedOnce[$key] = $true
+                Log "hid console: pid=$($w.Pid) class=$($w.Class) [$($w.Title)]"
+            }
+        } elseif ($w.Title -and $w.W -gt 40 -and $w.H -gt 40) {
+            [void][FleetWin]::ShowWindow($w.Hwnd, 6)  # SW_MINIMIZE clutter
+            $hidden++
+            if (-not $script:minimizedOnce[$key]) {
+                $script:minimizedOnce[$key] = $true
+                Log "minimized clutter: $pn [$($w.Title)]"
+            }
         }
     }
     return $hidden
+}
+
+function Get-Topology {
+    $screens = [System.Windows.Forms.Screen]::AllScreens
+    $sig = ($screens | ForEach-Object {
+        "$($_.Bounds.X),$($_.Bounds.Y),$($_.Bounds.Width)x$($_.Bounds.Height)" }) -join ';'
+    $portrait = $screens |
+        Where-Object { $_.Bounds.Height -gt $_.Bounds.Width } |
+        Select-Object -First 1
+    return [pscustomobject]@{ Sig = $sig; Portrait = $portrait }
 }
 
 function Get-RectFractions($arranged) {
@@ -183,8 +214,17 @@ function Center-Phone($emu, $windows) {
         $screen = [System.Windows.Forms.Screen]::FromHandle($emu.Hwnd)
     }
     $wa = $screen.WorkingArea
-    $h = $wa.Height
-    $w = [int]($h * 1440 / 3120) + 56
+    if ($wa.Height -gt $wa.Width) {
+        # Portrait capture (virtual display): the phone FILLS it --
+        # iPhone looks like Android, nothing else (Andrew). AVD
+        # aspect 1440x3120 ~= iPhone 1178x2556, so fill both axes;
+        # emulator chrome is the only remainder.
+        $h = $wa.Height
+        $w = $wa.Width
+    } else {
+        $h = $wa.Height
+        $w = [int]($h * 1440 / 3120) + 56
+    }
     $x = $wa.X + [int](($wa.Width - $w) / 2)
     [void][FleetWin]::ShowWindow($emu.Hwnd, 9)  # SW_RESTORE
     # HWND_TOP, SWP_SHOWWINDOW
@@ -193,6 +233,22 @@ function Center-Phone($emu, $windows) {
     $r = New-Object FleetWin+RECT
     [void][FleetWin]::GetWindowRect($emu.Hwnd, [ref]$r)
     $actualW = $r.R - $r.L; $actualH = $r.B - $r.T
+    if ($wa.Height -gt $wa.Width -and $actualW -gt 0 -and
+        ($actualW -lt $wa.Width * 0.98 -or $actualH -lt $wa.Height * 0.98)) {
+        # Emulator enforced its own aspect and shrank: ask oversize
+        # by the shrink ratio so the actual window fills the capture.
+        $scaleW = if ($actualW -gt 0) { $w / $actualW } else { 1 }
+        $scaleH = if ($actualH -gt 0) { $h / $actualH } else { 1 }
+        $scale = [math]::Max($scaleW, $scaleH)
+        if ($scale -gt 1.02 -and $scale -lt 3) {
+            [void][FleetWin]::SetWindowPos($emu.Hwnd, [IntPtr]::Zero,
+                $wa.X, $wa.Y, [int]($w * $scale), [int]($h * $scale), 0x0040)
+            Start-Sleep -Milliseconds 400
+            [void][FleetWin]::GetWindowRect($emu.Hwnd, [ref]$r)
+            $actualW = $r.R - $r.L; $actualH = $r.B - $r.T
+            Log "portrait fill oversize x$([math]::Round($scale,2)) -> ${actualW}x${actualH}"
+        }
+    }
     $x2 = $wa.X + [int](($wa.Width - $actualW) / 2)
     $y2 = $wa.Y + [int](($wa.Height - $actualH) / 2)
     [void][FleetWin]::SetWindowPos($emu.Hwnd, [IntPtr]::Zero, $x2, $y2, $actualW, $actualH, 0x0040)
@@ -220,6 +276,7 @@ function Invoke-Adb($arguments, $timeoutMs = 5000) {
 Log "arrange start launchAt=$LaunchAt"
 Write-Ready 'starting' 55 $false $null
 $booted = $false; $arranged = $null; $lastArrange = [DateTime]::MinValue
+$script:lastTopo = ''; $script:lastFill = [DateTime]::MinValue
 while ((Get-Date) -lt $deadline) {
     if (Superseded) { Log 'superseded by newer launch; exiting'; exit 0 }
     $proc = Get-Process qemu-system-x86_64 -ErrorAction SilentlyContinue
@@ -274,6 +331,30 @@ while ((Get-Date) -lt $deadline) {
                     if ($emu) {
                         [void](Hide-Clutter $windows)
                         Set-Taskbar $false
+                        # Virtual display attaches AFTER arrange (stream
+                        # start): when a portrait capture appears, or
+                        # the phone is not filling it, move/fill now --
+                        # foreground alone was true on the landscape
+                        # desktop while the stream showed clutter
+                        # (Dec 17, 2026 live test).
+                        $topo = Get-Topology
+                        $needsFill = $false
+                        if ($topo.Portrait) {
+                            $pwa = $topo.Portrait.WorkingArea
+                            $cx = $emu.L + $emu.W / 2; $cy = $emu.T + $emu.H / 2
+                            if ($cx -lt $pwa.X -or $cx -gt $pwa.X + $pwa.Width -or
+                                $cy -lt $pwa.Y -or $cy -gt $pwa.Y + $pwa.Height -or
+                                $emu.W -lt $pwa.Width * 0.9 -or
+                                $emu.H -lt $pwa.Height * 0.9) { $needsFill = $true }
+                        }
+                        if (($needsFill -or $topo.Sig -ne $script:lastTopo) -and
+                            ((Get-Date) - $script:lastFill).TotalSeconds -ge 2) {
+                            $script:lastTopo = $topo.Sig
+                            $script:lastFill = Get-Date
+                            Log "topology/fill recenter: sig=$($topo.Sig) needsFill=$needsFill"
+                            $arranged = Center-Phone $emu $windows
+                            Write-Ready 'ready' 100 $true $null (Get-RectFractions $arranged)
+                        }
                         $fg = [FleetWin]::GetForegroundWindow()
                         if ($fg -ne $emu.Hwnd) {
                             $fgWin = $windows | Where-Object { $_.Hwnd -eq $fg } | Select-Object -First 1

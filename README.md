@@ -53,6 +53,20 @@ and are copied to `Y:\CloudGaming\` on the PC.
 
 ## Version
 
+1.0.25 — Dec 17, 2026. Android portrait + direct touch, per Andrew
+live test: stream was a landscape Windows desktop, emulator small
+center, mouse cursor, Teams/widgets/Zoom visible, touch-controls
+help overlay, stuck 95%. MoonlightWeb device size is forced
+landscape, so the hub now passes &fleet=<system> and the overlay
+presets settings before the app reads them — Android: custom
+portrait 1178x2556 virtual display, touch_screen (tap = touch at
+that spot, no cursor), others_off, no touch-pad, fullscreen;
+games restore Auto + mouse. Shortcuts slide hidden. Overlay
+reveals on a decoded video frame, not main-content text.
+arrange-android minimizes all non-emulator windows (log once),
+fills the portrait capture (oversize correction), and recenters
+when the virtual display attaches after arrange / phone not filling.
+
 1.0.24 — Dec 17, 2026. No PIN anywhere, per Andrew. MoonlightWeb
 fundamentally pairs each browser once (MW-BIND key registered at PIN
 login), so the fleet automates that pairing behind the loading

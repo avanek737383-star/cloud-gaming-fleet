@@ -148,7 +148,13 @@ async function launch(system, game) {
   // launch. The hub tab stays alive behind the stream, so gyro keeps
   // streaming. Per-device MoonlightWeb session: auto-pair, no PIN,
   // then the cookie carries hub taps straight in (Dec 17, 2026).
-  const streamTab = window.open(streamUrl || catalog.pc.stream_url, "_blank");
+  // &fleet=<system> lets the stream overlay preset MoonlightWeb
+  // settings synchronously (Android: portrait custom size + direct
+  // touch; games: Auto + mouse) before the app reads them.
+  const baseUrl = streamUrl || catalog.pc.stream_url;
+  const fleetUrl = baseUrl + (baseUrl.includes("#") ? "&" : "#") +
+    "fleet=" + encodeURIComponent(system);
+  const streamTab = window.open(fleetUrl, "_blank");
   toast("Launching — stream opening ▶");
   try {
     const r = await (await fetch(catalog.pc.agent_url + "/launch", {
@@ -158,7 +164,7 @@ async function launch(system, game) {
       if (streamTab) streamTab.close();
       toast("Launch failed: " + r.error);
     } else if (!streamTab) {
-      location.href = streamUrl || catalog.pc.stream_url;  // popup blocked: go same-tab
+      location.href = fleetUrl;  // popup blocked: go same-tab
     }
   } catch (e) { toast("PC agent unreachable"); }
   refreshStatus();

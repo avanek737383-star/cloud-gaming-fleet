@@ -43,4 +43,19 @@ assert.strictEqual(m.isDesktopShortcut({ key: "ArrowUp" }), false);
 assert.strictEqual(m.isDesktopShortcut({ key: "Escape" }), false);
 console.log("overlay confinement math ok");
 
+// Android preset: portrait custom + direct touch; restore for games.
+const androidSettings = m.fleetSettingsFor("android", {});
+assert.strictEqual(androidSettings.touch_screen, true);
+assert.strictEqual(androidSettings.stream_resolution, "custom");
+assert.strictEqual(androidSettings.stream_custom_width, 1178);
+assert.strictEqual(androidSettings.stream_custom_height, 2556);
+assert.strictEqual(androidSettings.others_off, true);
+assert.strictEqual(androidSettings.touch_pad_mode, "never");
+assert.strictEqual(m.fleetSettingsFor("android", androidSettings), null);
+const restored = m.fleetSettingsFor("cemu", androidSettings);
+assert.strictEqual(restored.touch_screen, false);
+assert.strictEqual(restored.stream_resolution, "auto");
+assert.strictEqual(m.fleetSettingsFor("cemu", {}), null);
+console.log("fleet settings preset ok");
+
 process.exit(0);

@@ -124,7 +124,7 @@ def test_stream_auto_launch_no_pin():
     catalog = json.load(open(os.path.join(ROOT, "catalog.json"), encoding="utf-8"))
     assert catalog["pc"]["stream_url"].endswith("/#go=c0cXDKWDU2")  # fallback; agent resolves fresh by name
     html = open(os.path.join(ROOT, "hub", "index.html"), encoding="utf-8").read()
-    assert "window.open(streamUrl || catalog.pc.stream_url" in html
+    assert "window.open(fleetUrl" in html
     assert "no PIN, pairing happens automatically" in html
     caddy = open(os.path.join(ROOT, "pc-agent", "moonlight-proxy", "Caddyfile"),
                  encoding="utf-8").read()
@@ -231,7 +231,7 @@ def test_stream_url_resolved_by_name():
     assert "\"stream_url\": stream_url()" in agent_src
     hub = open(os.path.join(ROOT, "hub", "index.html"), encoding="utf-8").read()
     assert "st.stream_url" in hub
-    assert "window.open(streamUrl || catalog.pc.stream_url" in hub
+    assert "window.open(fleetUrl" in hub
     overlay = open(os.path.join(ROOT, "pc-agent", "moonlight-proxy",
                                 "loading-overlay.js"), encoding="utf-8").read()
     assert "NOT PAIRED" in overlay
@@ -266,7 +266,7 @@ def test_android_center_readiness_gate():
     arrange = open(os.path.join(ROOT, "pc-agent", "arrange-android.ps1"),
                    encoding="utf-8").read()
     assert "Android Emulator" in arrange
-    assert "HP Support Assistant" in arrange and "netsim" in arrange
+    assert "minimized clutter" in arrange and "netsim" in arrange
     assert "SetForegroundWindow" in arrange and "WorkingArea" in arrange
     assert "sys.boot_completed" in arrange and "init.svc.bootanim" in arrange
     assert "Superseded" in arrange  # newer launch wins, no focus fight
@@ -460,3 +460,27 @@ def test_autopair_no_pin_anywhere():
     assert '"/autopair"' in agent_src and "pin/generate" in agent_src
     hub = open(os.path.join(ROOT, "hub/index.html"), encoding="utf-8").read()
     assert "pair this browser once with a PIN" not in hub
+
+
+def test_android_portrait_direct_touch():
+    # Andrew live test Dec 17, 2026: landscape desktop, emulator
+    # small center, mouse cursor, Teams/widgets/Zoom visible,
+    # touch-controls help overlay, stuck 95%.
+    overlay = open(os.path.join(
+        ROOT, "pc-agent/moonlight-proxy/loading-overlay.js"),
+        encoding="utf-8").read()
+    assert "fleetSettingsFor" in overlay
+    assert "touch_screen = true" in overlay  # direct touch, no cursor
+    assert "stream_custom_width = 1178" in overlay
+    assert "stream_custom_height = 2556" in overlay  # portrait VD
+    assert "others_off = true" in overlay
+    assert 'touch_pad_mode = "never"' in overlay
+    assert ".shortcuts-slide{display:none!important}" in overlay
+    assert "videoWidth > 0" in overlay  # reveal on real frame
+    hub = open(os.path.join(ROOT, "hub/index.html"), encoding="utf-8").read()
+    assert '"fleet=" + encodeURIComponent(system)' in hub
+    arrange = open(os.path.join(ROOT, "pc-agent", "arrange-android.ps1"),
+                   encoding="utf-8").read()
+    assert "Get-Topology" in arrange and "needsFill" in arrange
+    assert "portrait fill oversize" in arrange
+    assert "minimizedOnce" in arrange  # clutter minimized, log once

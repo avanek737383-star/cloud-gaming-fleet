@@ -51,10 +51,13 @@ assert.strictEqual(androidSettings.stream_custom_width, 1178);
 assert.strictEqual(androidSettings.stream_custom_height, 2556);
 assert.strictEqual(androidSettings.others_off, true);
 assert.strictEqual(androidSettings.touch_pad_mode, "never");
+assert.strictEqual(androidSettings.touch_sensitivity, 1);
+assert.strictEqual(androidSettings.hide_fs_handle, false);
 assert.strictEqual(m.fleetSettingsFor("android", androidSettings), null);
 const restored = m.fleetSettingsFor("cemu", androidSettings);
 assert.strictEqual(restored.touch_screen, false);
 assert.strictEqual(restored.stream_resolution, "auto");
+assert.strictEqual(restored.touch_sensitivity, 2.2);
 assert.strictEqual(m.fleetSettingsFor("cemu", {}), null);
 console.log("fleet settings preset ok");
 

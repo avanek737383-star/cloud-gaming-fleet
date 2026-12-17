@@ -26,12 +26,15 @@
       next.stream_custom_height = 2556;
       next.others_off = true;
       next.touch_pad_mode = "never";
+      next.touch_sensitivity = 1;
+      next.hide_fs_handle = false;
       next.fullscreen_on_start = true;
       next.fleet_managed_system = "android";
     } else if (cur.fleet_managed_system === "android") {
       next.touch_screen = false;
       next.stream_resolution = "auto";
       next.touch_pad_mode = "auto";
+      next.touch_sensitivity = 2.2;
       next.others_off = true;
       next.fullscreen_on_start = true;
       next.fleet_managed_system = system || "other";
@@ -56,6 +59,17 @@
     if (fm) fleetSystem = fm[1];
   } catch (e) {}
   if (fleetSystem) applyFleetSettings(fleetSystem);
+  // Android drag mode (Dec 17, 2026): MoonlightWeb touch_screen
+  // converts one-finger swipes to mouse-WHEEL scroll (Windows
+  // design) -- emulator got hypersensitive vertical wheel, dead
+  // horizontal, jittery shade. Patched StreamViewTouch reads this
+  // flag and sends a real press-drag-release instead (1:1 finger).
+  try {
+    if (fleetSystem === "android")
+      localStorage.setItem("fleet-android-drag", "1");
+    else if (fleetSystem)
+      localStorage.removeItem("fleet-android-drag");
+  } catch (e) {}
   // No touch-controls help slide (Andrew: "we don't need this
   // overlay") -- direct touch needs no gesture legend over the phone.
   try {
@@ -234,6 +248,54 @@
     bar.style.width = "100%";
     overlay.style.opacity = "0";
     setTimeout(function () { overlay.remove(); }, 350);
+    showFleetControls();
+  }
+  // X / Awake controls (Andrew Dec 17, 2026: lost when stream page
+  // opens fullscreen). Small persistent pill top-left, safe-area
+  // aware: X closes stream tab back to hub, Awake holds WakeLock.
+  var fleetControlsShown = false, wakeLock = null;
+  function showFleetControls() {
+    if (fleetControlsShown || fleetSystem !== "android" ||
+        !document.body) return;
+    fleetControlsShown = true;
+    var wrap = document.createElement("div");
+    wrap.id = "fleet-controls";
+    wrap.style.cssText = "position:fixed;z-index:99998;display:flex;gap:8px;" +
+      "top:calc(env(safe-area-inset-top,0px) + 10px);left:10px";
+    function mkBtn(text, label) {
+      var b = document.createElement("button");
+      b.textContent = text; b.setAttribute("aria-label", label);
+      b.style.cssText = "min-width:44px;height:44px;padding:0 14px;" +
+        "border-radius:999px;border:1px solid rgba(255,255,255,.35);" +
+        "background:rgba(10,10,20,.55);color:#fff;font-size:15px;" +
+        "font-weight:600;backdrop-filter:blur(6px)";
+      return b;
+    }
+    var xBtn = mkBtn("\u2715", "Close stream");
+    xBtn.onclick = function () {
+      try { window.close(); } catch (e) {}
+      setTimeout(function () { history.back(); }, 150);
+    };
+    var awakeBtn = mkBtn("Awake", "Keep screen awake");
+    awakeBtn.onclick = function () {
+      if (wakeLock) {
+        wakeLock.release().catch(function () {});
+        wakeLock = null; awakeBtn.textContent = "Awake";
+        awakeBtn.style.background = "rgba(10,10,20,.55)";
+      } else if (navigator.wakeLock) {
+        navigator.wakeLock.request("screen").then(function (wl) {
+          wakeLock = wl; awakeBtn.textContent = "Awake \u2713";
+          awakeBtn.style.background = "rgba(5,150,105,.75)";
+          wl.addEventListener("release", function () {
+            if (wakeLock === wl) { wakeLock = null;
+              awakeBtn.textContent = "Awake";
+              awakeBtn.style.background = "rgba(10,10,20,.55)"; }
+          });
+        }).catch(function () { awakeBtn.textContent = "Awake n/a"; });
+      } else awakeBtn.textContent = "Awake n/a";
+    };
+    wrap.appendChild(xBtn); wrap.appendChild(awakeBtn);
+    document.body.appendChild(wrap);
   }
   // Pairing refusal surfacing (Dec 17, 2026): Andrew's Android launch
   // sat at the truthful 95% cap while MoonlightWeb had already refused

@@ -484,3 +484,22 @@ def test_android_portrait_direct_touch():
     assert "Get-Topology" in arrange and "needsFill" in arrange
     assert "portrait fill oversize" in arrange
     assert "minimizedOnce" in arrange  # clutter minimized, log once
+
+
+def test_vd_ready_when_installed_and_android_drag():
+    # Dec 17, 2026: MW disables VD between streams; hub must still
+    # link VD app (MW enables on launch) or Android letterboxes.
+    agent_src = open(os.path.join(ROOT, "pc-agent", "agent.py"),
+                     encoding="utf-8").read()
+    assert "chicken-and-egg" in agent_src
+    assert '"enabled": enabled' in agent_src
+    apply_ps = open(os.path.join(
+        ROOT, "pc-agent", "moonlight-proxy",
+        "apply-loading-overlay.ps1"), encoding="utf-8").read()
+    assert "fleet-android-drag" in apply_ps
+    assert "_sendMouseButton(1, true)" in apply_ps
+    overlay = open(os.path.join(
+        ROOT, "pc-agent", "moonlight-proxy", "loading-overlay.js"),
+        encoding="utf-8").read()
+    assert 'localStorage.setItem("fleet-android-drag", "1")' in overlay
+    assert "showFleetControls" in overlay

@@ -53,6 +53,15 @@ and are copied to `Y:\CloudGaming\` on the PC.
 
 ## Version
 
+1.0.27 — Dec 17, 2026. Android VD gate + real drag. Live test:
+landscape desktop letterboxed, emulator small, swipes hypersensitive/
+horizontal dead, X/Awake lost. Root causes: MoonlightWeb disables VD
+between streams and hub gated VD link on driver Started (chicken-egg
+-> Display 1); touch_screen converts swipes to mouse-wheel. Now VD
+ready when installed (MW enables on VD launch), patched
+StreamViewTouch sends press-drag-release for Android (1:1), touch
+sensitivity 1, fs handle shown, persistent X/Awake pill in stream.
+
 1.0.26 — Dec 17, 2026. Percent pacing + synchronous preset.
 Andrew: percent loaded to 95 super quick then hung. Display percent
 now eases by time toward a phase-weighted target (load 0-20,

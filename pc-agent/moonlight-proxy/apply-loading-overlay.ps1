@@ -25,3 +25,37 @@ if ($html -match 'fleet-loading\.js') {
 }
 Set-Content $index $html -NoNewline -Encoding UTF8
 Write-Host "fleet-loading overlay applied (v=$hash)"
+
+# Android real-drag patch (Dec 17, 2026 live test): MoonlightWeb
+# touch_screen turns one-finger swipes into mouse-wheel scroll --
+# right for Windows, wrong for the Android emulator (hypersensitive
+# vertical, dead horizontal previews/reviews, jittery shade).
+# When the overlay sets localStorage fleet-android-drag=1 (Android
+# only), a swipe becomes press-drag-release at the finger (1:1),
+# which the emulator reads as a true touchscreen swipe. TouchEnd
+# already releases _touchDragging and suppresses scroll momentum.
+# Idempotent via marker; fails loudly if upstream shape changes.
+$svt = Join-Path $frontend "js\ui\StreamViewTouch.js"
+$code = Get-Content $svt -Raw
+if ($code -notmatch 'fleet-android-drag') {
+    $anchor = "                    if (this._touchDragging) {"
+    $patch = @'
+                    let fleetDrag = false;
+                    try { fleetDrag = localStorage.getItem('fleet-android-drag') === '1'; } catch (e) {}
+                    if (fleetDrag && this._touchMoved) {
+                        if (!this._touchDragging) {
+                            this._touchDragging = true;
+                            this._sendAbsTouch(this._touchStartX, this._touchStartY);
+                            this._sendMouseButton(1, true);
+                        }
+                        this._sendAbsTouch(touch.clientX, touch.clientY);
+                    } else if (this._touchDragging) {
+'@
+    if (-not $code.Contains($anchor)) { throw "StreamViewTouch anchor not found; drag patch NOT applied" }
+    $code = $code.Replace($anchor, $patch.TrimEnd())
+    Copy-Item $svt "$svt.bak-fleet-drag" -Force
+    Set-Content $svt $code -NoNewline -Encoding UTF8
+    Write-Host "fleet android drag patch applied"
+} else {
+    Write-Host "fleet android drag patch already present"
+}

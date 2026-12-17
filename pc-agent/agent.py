@@ -254,18 +254,28 @@ def virtual_display():
     now = time.time()
     if _vd_cache["value"] is not None and now - _vd_cache["at"] < 60:
         return _vd_cache["value"]
+    # Dec 17, 2026 live test: MoonlightWeb disables the VD device
+    # between streams (enabled=false, active=false, can_manage=true)
+    # and enables it when the VD app launches. Gating the hub link
+    # on "Started" was chicken-and-egg: disabled -> hub fell back to
+    # landscape Display 1 -> portrait preset letterboxed the desktop,
+    # emulator small center. Installed + app present IS ready.
     ready, detail = False, "virtual display driver not found"
+    enabled = False
     try:
         out = subprocess.run(
             ["pnputil", "/enum-devices", "/instanceid",
              r"ROOT\DISPLAY\0000"],
             capture_output=True, text=True, timeout=15).stdout
         if "Started" in out:
-            ready, detail = True, "virtual display driver started"
+            ready, enabled = True, True
+            detail = "virtual display driver started"
         elif "Disabled" in out:
-            detail = ("virtual display driver installed but disabled "
-                      "— enabling it is a driver-level change")
+            ready = True
+            detail = ("virtual display installed, disabled between "
+                      "streams; MoonlightWeb enables it on VD launch")
         elif out.strip():
+            ready = True
             detail = "virtual display driver present, not started"
     except Exception as exc:
         detail = f"virtual display check failed: {exc}"
@@ -277,7 +287,7 @@ def virtual_display():
             r"<width>(\d+)</width>\s*<height>(\d+)</height>", xml)]
     except OSError:
         pass
-    value = {"ready": ready, "detail": detail,
+    value = {"ready": ready, "enabled": enabled, "detail": detail,
              "resolutions": resolutions,
              "iphone_modes": all(m in resolutions for m in
                                  ("2556x1179", "1179x2556")),

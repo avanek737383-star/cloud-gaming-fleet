@@ -17,6 +17,7 @@ import binascii
 import hashlib
 import json
 import os
+import re
 import socket
 import struct
 import subprocess
@@ -88,6 +89,33 @@ def gpu_info():
         return f"unknown ({exc})"
 
 
+STEAM_APPS = r"C:\Program Files (x86)\Steam\steamapps"
+STEAM_SKIP = {"228980"}  # Steamworks Common Redistributables
+
+
+def steam_games():
+    """Installed Steam games from appmanifests — hub renders one
+    launch button per game, so new installs appear automatically."""
+    games = []
+    try:
+        names = os.listdir(STEAM_APPS)
+    except OSError:
+        return games
+    for fn in names:
+        if not (fn.startswith("appmanifest_") and fn.endswith(".acf")):
+            continue
+        try:
+            text = open(os.path.join(STEAM_APPS, fn), encoding="utf-8",
+                        errors="ignore").read()
+        except OSError:
+            continue
+        appid = re.search(r'"appid"\s+"(\d+)"', text)
+        name = re.search(r'"name"\s+"([^"]+)"', text)
+        if appid and name and appid.group(1) not in STEAM_SKIP:
+            games.append({"appid": appid.group(1), "name": name.group(1)})
+    return sorted(games, key=lambda g: g["name"].lower())
+
+
 def status():
     games = []
     for system in CATALOG["systems"]:
@@ -102,6 +130,7 @@ def status():
             "running": STATE["running"], "since": STATE["since"],
             "gpu_flag": os.path.exists(GPU_FLAG),
             "gyro_clients": STATE["gyro_clients"], "gyro_packets": STATE["gyro_packets"],
+            "steam_games": steam_games(),
             "moonlightweb": proc_running("MoonlightWeb"),
             "sunshine": proc_running("sunshine"),
             "games": games}
@@ -109,9 +138,16 @@ def status():
 
 def launch(system_id, game_id):
     system, game = find_game(system_id, game_id)
-    if not system:
+    if system_id == "steam" and game_id.startswith("app") and game_id[3:].isdigit():
+        # Dynamic per-game button for any installed Steam title.
+        system = {"id": "steam"}
+        game = {"id": game_id, "path": ""}
+        spec = {"exe": r"C:\Program Files (x86)\Steam\Steam.exe",
+                "args": ["-applaunch", game_id[3:]], "proc": "steam"}
+    elif not system:
         return {"ok": False, "error": f"unknown system/game {system_id}/{game_id}"}
-    spec = LAUNCH.get(f"{system_id}/{game_id}", LAUNCH[system_id])
+    else:
+        spec = LAUNCH.get(f"{system_id}/{game_id}", LAUNCH[system_id])
     path = game.get("path") or ""
     if path and (not os.path.exists(path)
                  or os.path.getsize(path) < (game.get("size_bytes") or 0)):

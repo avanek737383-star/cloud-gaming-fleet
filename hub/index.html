@@ -71,7 +71,7 @@
 <div id="cards"></div>
 <div id="toast"></div>
 <script>
-let catalog = null, present = {}, gyroWs = null, lastMotion = null;
+let catalog = null, present = {}, steamGames = [], gyroWs = null, lastMotion = null;
 const $ = id => document.getElementById(id);
 function toast(msg) { const t = $("toast"); t.textContent = msg; t.classList.add("show");
   clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), 2600); }
@@ -90,7 +90,9 @@ function render() {
       <div class="engine">${s.engine} · ${s.status}</div>
       <div class="desc">${s.desc}</div>
       ${s.note ? `<div class="note">${s.note}</div>` : ""}
-      <div class="games">${s.games.map(g => {
+      <div class="games">${(s.id === "steam"
+        ? [...s.games, ...steamGames.map(g => ({id: "app" + g.appid, name: "▶ " + g.name, path: ""}))]
+        : s.games).map(g => {
         const key = s.id + "/" + g.id;
         const missing = g.path && present[key] === false;
         return `<button data-system="${s.id}" data-game="${g.id}" ${missing ? "disabled" : ""}>
@@ -105,6 +107,7 @@ async function refreshStatus() {
     const st = await (await fetch(catalog.pc.agent_url + "/status")).json();
     present = {};
     st.games.forEach(g => present[g.system + "/" + g.game] = g.present);
+    steamGames = st.steam_games || [];
     $("status").textContent =
       `PC: ${st.gpu}\nStream server: ${st.moonlightweb ? "running" : "NOT running"} · ` +
       `Running: ${st.running || "nothing"} · Gyro clients: ${st.gyro_clients}`;

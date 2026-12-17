@@ -50,6 +50,14 @@ and are copied to `Y:\CloudGaming\` on the PC.
 
 ## Version
 
+1.0.11 — Dec 16, 2026. Per-game Steam buttons, per Andrew: the PC
+agent auto-discovers installed Steam games from appmanifests
+(Terraria, tModLoader, 1v1.LOL at first check; Steamworks
+redistributables excluded) and the hub renders one launch button
+per game, each opening the stream in a new tab and launching via
+Steam -applaunch <appid>. New installs appear automatically;
+owned-but-not-installed titles install via the Big Picture button.
+
 1.0.10 — Dec 16, 2026. Steam gets its own hub card at Andrew's request
 so Windows Steam games are playable over the cloud stream: Big
 Picture for controller-friendly library browsing, plus direct

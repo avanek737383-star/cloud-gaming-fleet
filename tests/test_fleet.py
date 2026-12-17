@@ -178,11 +178,17 @@ def test_steam_card():
     catalog = json.load(open(os.path.join(ROOT, "catalog.json"), encoding="utf-8"))
     steam = next(s for s in catalog["systems"] if s["id"] == "steam")
     assert steam["status"] == "ready"
-    assert [g["id"] for g in steam["games"]] == ["bigpicture", "terraria", "tmodloader"]
+    assert [g["id"] for g in steam["games"]] == ["bigpicture"]  # rest auto-discovered
     assert agent.LAUNCH["steam"]["args"] == ["-bigpicture"]
     assert agent.LAUNCH["steam/terraria"]["args"] == ["-applaunch", "105600"]
     assert agent.LAUNCH["steam/tmodloader"]["args"] == ["-applaunch", "1281930"]
     assert "steam" not in agent.KILL  # Stop leaves Steam/downloads running
+    assert callable(agent.steam_games)
+    assert "228980" in agent.STEAM_SKIP
+    src = open(os.path.join(ROOT, "pc-agent", "agent.py"), encoding="utf-8").read()
+    assert '"-applaunch", game_id[3:]' in src  # dynamic per-game launch
+    html = open(os.path.join(ROOT, "hub", "index.html"), encoding="utf-8").read()
+    assert "steamGames" in html and '"app" + g.appid' in html
 
 if __name__ == "__main__":
     test_catalog_systems()

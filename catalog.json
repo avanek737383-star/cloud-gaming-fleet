@@ -169,29 +169,19 @@
    "status": "ready"
   },
   {
-   "desc": "Windows Steam games over the cloud stream. Big Picture is controller-friendly for browsing your library; installed games can also launch directly.",
+   "desc": "Windows Steam games over the cloud stream. Every installed Steam game gets its own launch button below; Big Picture is for browsing/installing the rest of your library.",
    "engine": "Steam Big Picture",
    "games": [
     {
      "id": "bigpicture",
-     "name": "Steam Big Picture — browse & play",
-     "path": ""
-    },
-    {
-     "id": "terraria",
-     "name": "Terraria",
-     "path": ""
-    },
-    {
-     "id": "tmodloader",
-     "name": "tModLoader",
+     "name": "Steam Big Picture — browse & install",
      "path": ""
     }
    ],
    "icon": "♨️",
    "id": "steam",
    "name": "Steam",
-   "note": "Signed in as avanek2005; Terraria + tModLoader installed on C:. Stop game leaves Steam running so downloads/updates keep going.",
+   "note": "Installed games auto-discovered from Steam appmanifests on the PC (Terraria, tModLoader, 1v1.LOL at last check). Owned-but-not-installed games: install via Big Picture, then a button appears here automatically. Stop game leaves Steam running so downloads keep going.",
    "status": "ready"
   },
   {
@@ -210,5 +200,5 @@
    "status": "ready"
   }
  ],
- "version": "1.0.10"
+ "version": "1.0.11"
 }

@@ -62,8 +62,6 @@ LAUNCH = {
                        "args": ["-applaunch", "105600"], "proc": "steam"},
     "steam/tmodloader": {"exe": r"C:\Program Files (x86)\Steam\Steam.exe",
                          "args": ["-applaunch", "1281930"], "proc": "steam"},
-    "desktop": {"exe": r"C:\Program Files (x86)\Steam\Steam.exe",
-                "args": ["-bigpicture"], "proc": "steam"},
 }
 # Steam deliberately NOT in KILL: Stop game releases the GPU flag but
 # leaves Steam running so downloads/updates are not interrupted.
@@ -730,7 +728,7 @@ def _launch_lifecycle(gen, system_id, game_id, spec, path, launch_at):
         return
     if system_id == "android":
         return  # arrange-android.ps1 drives 55->100 + rect + guard
-    if system_id in ("steam", "desktop", "epic"):
+    if system_id in ("steam", "epic"):
         # No confinement for desktop-class sessions; process-verified
         # is ready. (Input confinement applies to game systems.)
         write_readiness(system_id, game_id, "ready", 100, True,

@@ -12,7 +12,8 @@ def test_catalog_systems():
     catalog = json.load(open(os.path.join(ROOT, "catalog.json"), encoding="utf-8"))
     ids = [s["id"] for s in catalog["systems"]]
     assert ids == ["dolphin", "cemu", "azahar", "epic", "android",
-                   "android-legacy", "steam", "desktop"], ids
+                   "android-legacy", "steam"], ids
+    assert "desktop" not in ids  # Andrew Dec 17: no whole-desktop view
     for system in catalog["systems"]:
         assert system["games"], system["id"]
 

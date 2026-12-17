@@ -183,22 +183,7 @@
    "name": "Steam",
    "note": "Installed games auto-discovered from Steam appmanifests on the PC (Terraria, tModLoader, 1v1.LOL at last check). Owned-but-not-installed games: install via Big Picture, then a button appears here automatically. Stop game leaves Steam running so downloads keep going.",
    "status": "ready"
-  },
-  {
-   "desc": "The whole FREEHPGAMER desktop in the browser — Steam Big Picture and everything else.",
-   "engine": "MoonlightWeb",
-   "games": [
-    {
-     "id": "desktop",
-     "name": "Desktop / Steam Big Picture",
-     "path": ""
-    }
-   ],
-   "icon": "🖥️",
-   "id": "desktop",
-   "name": "PC Desktop",
-   "status": "ready"
   }
  ],
- "version": "1.0.36"
+ "version": "1.0.37"
 }

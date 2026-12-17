@@ -9,7 +9,7 @@ and are copied to `Y:\CloudGaming\` on the PC.
 
 - **Hub** (`hub/`, NUC, Tailscale Serve :8490 → local :8130) — the picker
   page: one card per system (Wii/GameCube, Wii U, 3DS, Epic/Rocket League,
-  modern Android, legacy Android, Steam, PC desktop), live PC status, launch/stop,
+  modern Android, legacy Android, Steam), live PC status, launch/stop,
   gyro toggle. Registered in the Service Launcher as "Cloud Gaming".
 - **PC agent** (`pc-agent/agent.py`, FREEHPGAMER, localhost :8491,
   Tailscale Serve :8491) — status, launch/stop, and the gyro bridge.
@@ -49,9 +49,13 @@ and are copied to `Y:\CloudGaming\` on the PC.
 | Android (modern) | Official Android Emulator | Android 16 / API 36 Google Play x86_64 image (AVD AndrewAndroid on Y:\\Android, Pixel 7 Pro profile, 4 GB RAM, 16 GB data, host GPU, WHPX accel); boot-verified headless Dec 16, 2026 (Play Store + GMS present, arm64 translation listed). |
 | Android 2.3 (legacy) | VirtualBox | Archived Android-x86 2.3 VM ISO (Internet Archive) installed to Y:\\Android\\legacy\\Android-2.3-Legacy (4 GB disk, 2 GB fake SD, GRUB, read-write /system); boot-verified to the Gingerbread home screen Dec 16, 2026. Hot Pursuit next. |
 | Steam | Steam Big Picture | Live; signed-in account, Terraria + tModLoader installed on C:, direct-launch buttons; Stop leaves Steam running for downloads |
-| PC Desktop | MoonlightWeb/Steam | Live |
 
 ## Version
+
+1.0.37 — Dec 17, 2026. Removed the PC Desktop card (whole
+FREEHPGAMER desktop view) at Andrew's request — it defeats the
+console-like purpose; games launch straight into their stream.
+Steam Big Picture browsing stays under the Steam card.
 
 1.0.30 — Dec 17, 2026. Standalone/PWA launch fix: v1.0.29 navigated
 to the stream and returned before POSTing /launch, so every system

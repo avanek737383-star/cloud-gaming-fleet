@@ -33,7 +33,8 @@ DSU_PORT = 26760
 GPU_FLAG = r"C:\AI\gpu-busy.flag"
 REQUEST = os.path.join(ROOT, "launch-request.json")
 READINESS = os.path.join(ROOT, "readiness.json")
-STATE = {"running": None, "since": None, "gyro_clients": 0, "gyro_packets": 0}
+STATE = {"running": None, "since": None, "gyro_clients": 0, "gyro_packets": 0,
+         "recovery": {"state": "idle", "detail": None, "at": None, "attempts": 0}}
 
 LAUNCH = {
     "dolphin": {"exe": r"C:\Users\Owner\Desktop\Dolphin-x64\Dolphin.exe",
@@ -142,6 +143,7 @@ def steam_games():
 STREAM_BASE = "https://freehpgamer.taile72a68.ts.net:8490"
 MW_PROXY = "http://127.0.0.1:8492"  # Caddy proxy injects the no-PIN session
 _stream_cache = {"url": None, "at": 0.0}
+_app_link_cache = {}
 
 
 def _mw_json(path, body=None):
@@ -164,20 +166,67 @@ def stream_url():
     Resolving by name at status time keeps one-tap auto-start working.
     Cached 60 s; falls back to the catalog URL on any failure.
     """
+    return app_link("Display 1") or CATALOG["pc"]["stream_url"]
+
+
+def app_link(name):
+    """Fresh #go= app link for a MoonlightWeb app, resolved by name
+    (ids churn when displays change). Cached 60 s, None on failure."""
     now = time.time()
-    if _stream_cache["url"] and now - _stream_cache["at"] < 60:
-        return _stream_cache["url"]
+    hit = _app_link_cache.get(name)
+    if hit and now - hit[1] < 60:
+        return hit[0]
     try:
         apps = _mw_json("/api/hosts/moonlightweb-native-host/apps")["apps"]
-        display = next(a for a in apps if a["name"] == "Display 1")
+        app = next(a for a in apps if a["name"] == name)
         alias = _mw_json("/api/app-links", {
             "host_uuid": "moonlightweb-native-host",
-            "app_id": display["id"]})["alias"]
+            "app_id": app["id"]})["alias"]
         url = f"{STREAM_BASE}/#go={alias}"
-        _stream_cache.update(url=url, at=now)
+        _app_link_cache[name] = (url, now)
         return url
     except Exception:
-        return CATALOG["pc"]["stream_url"]
+        return None
+
+
+_vd_cache = {"at": 0.0, "value": None}
+
+
+def virtual_display():
+    """MoonlightWeb Virtual Display readiness for borderless,
+    client-aspect streaming (iPhone especially: 16:9 capture
+    pillarboxes on a 19.5:9 screen, letterboxes in portrait).
+    The VDD driver is installed but was DISABLED on Dec 16, 2026
+    (CM_PROB_DISABLED), which is why the Virtual Display tile was
+    dead. Enabling a display driver is Andrew's call, so this only
+    reports readiness; the hub uses the virtual display link only
+    when ready is True, otherwise Display 1 exactly as before.
+    Integration point: Android center/focus geometry assumes the
+    Display 1 capture — arrange-android.ps1 needs the virtual
+    display's portrait geometry before Android uses this path."""
+    now = time.time()
+    if _vd_cache["value"] is not None and now - _vd_cache["at"] < 60:
+        return _vd_cache["value"]
+    ready, detail = False, "virtual display driver not found"
+    try:
+        out = subprocess.run(
+            ["pnputil", "/enum-devices", "/instanceid",
+             r"ROOT\DISPLAY\0000"],
+            capture_output=True, text=True, timeout=15).stdout
+        if "Started" in out:
+            ready, detail = True, "virtual display driver started"
+        elif "Disabled" in out:
+            detail = ("virtual display driver installed but disabled "
+                      "— enabling it is a driver-level change")
+        elif out.strip():
+            detail = "virtual display driver present, not started"
+    except Exception as exc:
+        detail = f"virtual display check failed: {exc}"
+    value = {"ready": ready, "detail": detail,
+             "stream_url": app_link("MoonlightWeb Virtual Display")
+             if ready else None}
+    _vd_cache.update(at=now, value=value)
+    return value
 
 
 def readiness():
@@ -203,6 +252,175 @@ def readiness():
     data["percent"] = min(int(data.get("percent") or 0), 95)
     return {"ok": True, **data}
 
+# ---------------- session/capture recovery watchdog ----------------
+# Dec 16, 2026: Andrew closed Windows App (RDP) mid-stream. His Owner
+# session stayed behind as a disconnected RDP session while Sunshine
+# captured the console session (logon desktop) — stutter, then black.
+# The game never died; capture and game were in different sessions.
+# Recovery is tscon <owner-session> /dest:console, which moves the
+# disconnected session onto the physical console without killing
+# anything in it; SunshineService then respawns Sunshine inside it
+# (verified live that night). This watchdog makes that automatic:
+# detect the split during an active stream, rebind, verify Sunshine
+# landed in the console session, restart SunshineService once if it
+# did not, and report truthfully in /status the whole time. Bounded
+# attempts with cooldown — never a silent hang or a retry storm.
+SESSION_USER = "Owner"
+_KNOWN_SESSIONS = {"console", "services", "rdp-tcp"}
+
+
+def parse_qwinsta(text):
+    """qwinsta output -> [{name, user, id, state}]. Pure, for tests."""
+    sessions = []
+    for line in text.splitlines():
+        tokens = line.replace(">", " ").split()
+        if len(tokens) < 3 or not tokens[-2].isdigit():
+            continue
+        sid, state = int(tokens[-2]), tokens[-1]
+        head = tokens[:-2]
+        if len(head) >= 2:
+            name, user = head[0], head[1]
+        elif head and (head[0] in _KNOWN_SESSIONS
+                       or head[0].startswith("rdp-tcp")):
+            name, user = head[0], None
+        elif head:
+            name, user = None, head[0]
+        else:
+            name, user = None, None
+        sessions.append({"name": name, "user": user, "id": sid,
+                         "state": state})
+    return sessions
+
+
+def recovery_decision(sessions, stream_active):
+    """What to do about the session topology. Pure, for tests.
+
+    Returns ("ok"|"warn-rdp"|"tscon"|"idle", session_id_or_None).
+    Never yanks a session Andrew is actively RDP'd into — that gets a
+    truthful warning instead; recovery fires once he disconnects.
+    """
+    console = next((x for x in sessions if x["name"] == "console"), None)
+    owner = next((x for x in sessions if x["user"] == SESSION_USER), None)
+    if console and console["user"] == SESSION_USER \
+            and console["state"] == "Active":
+        return ("ok", console["id"])
+    if not stream_active or owner is None:
+        return ("idle", None)
+    if owner["state"] == "Active":
+        return ("warn-rdp", owner["id"])
+    return ("tscon", owner["id"])
+
+
+def _sessions():
+    out = subprocess.run(["qwinsta"], capture_output=True, text=True,
+                         timeout=10).stdout
+    return parse_qwinsta(out)
+
+
+def _sunshine_session():
+    """Session id Sunshine is running in, or None."""
+    try:
+        out = subprocess.run(
+            ["tasklist", "/FI", "IMAGENAME eq sunshine.exe", "/V",
+             "/FO", "CSV", "/NH"], capture_output=True, text=True,
+            timeout=10).stdout
+        for line in out.splitlines():
+            parts = [c.strip('"') for c in line.split('","')]
+            # CSV /V columns: Image, PID, Session Name, Session#, ...
+            if len(parts) > 3 and parts[0].lower() == "sunshine.exe" \
+                    and parts[3].isdigit():
+                return int(parts[3])
+    except Exception:
+        pass
+    return None
+
+
+def _stream_active():
+    return bool(STATE["running"] or os.path.exists(GPU_FLAG)
+                or any(proc_running(n) for n in KILL))
+
+
+def _set_recovery(state, detail, attempts=None):
+    STATE["recovery"] = {
+        "state": state, "detail": detail, "at": time.time(),
+        "attempts": STATE["recovery"]["attempts"]
+        if attempts is None else attempts}
+
+
+def _recover(sid):
+    """tscon the disconnected Owner session to console; verify
+    Sunshine follows. Returns True when capture is rebound."""
+    _set_recovery("recovering",
+                  f"Stream session split from console — rebinding "
+                  f"session {sid} to the console (game keeps running)…",
+                  STATE["recovery"]["attempts"] + 1)
+    run = subprocess.run(["tscon", str(sid), "/dest:console"],
+                         capture_output=True, text=True, timeout=20)
+    if run.returncode != 0:
+        _set_recovery("failed",
+                      f"Session rebind failed (tscon exit "
+                      f"{run.returncode}). Close Windows App, then "
+                      f"reopen the stream; if still black, restart "
+                      f"the session from the hub.")
+        return False
+    deadline = time.time() + 25
+    restarted = False
+    while time.time() < deadline:
+        sessions = _sessions()
+        action, console_id = recovery_decision(sessions, True)
+        if action == "ok" and _sunshine_session() == console_id:
+            _set_recovery("recovered",
+                          "Stream recovered — session rebound to the "
+                          "console, Sunshine capturing it again. "
+                          "Refresh the stream tab if it stays black.")
+            return True
+        if action == "ok" and not restarted \
+                and time.time() > deadline - 15:
+            # Console is right but Sunshine did not follow: restart
+            # the service once (game/session untouched).
+            restarted = True
+            subprocess.run(["net", "stop", "SunshineService"],
+                           capture_output=True, text=True, timeout=30)
+            subprocess.run(["net", "start", "SunshineService"],
+                           capture_output=True, text=True, timeout=30)
+        time.sleep(2)
+    _set_recovery("failed",
+                  "Session rebound but Sunshine did not come back "
+                  "within 25 s. Refresh the stream; if still black, "
+                  "restart Sunshine from the PC.")
+    return False
+
+
+def session_watchdog():
+    fails = 0
+    while True:
+        try:
+            action, sid = recovery_decision(_sessions(), _stream_active())
+            if action == "ok":
+                if STATE["recovery"]["state"] in ("warn-rdp",):
+                    _set_recovery("idle", None, 0)
+                fails = 0
+            elif action == "warn-rdp":
+                _set_recovery(
+                    "warn-rdp",
+                    "Windows App (RDP) is connected — it steals the "
+                    "display/audio from the stream (double audio, "
+                    "black capture). Close Windows App and the "
+                    "stream recovers automatically.", 0)
+            elif action == "tscon" and fails < 3:
+                if _recover(sid):
+                    fails = 0
+                else:
+                    fails += 1
+                    time.sleep(60)  # cooldown, no retry storm
+            elif action == "tscon":
+                time.sleep(300)
+                fails = 0
+        except Exception:
+            pass
+        time.sleep(5)
+
+
 
 def status():
     games = []
@@ -219,7 +437,8 @@ def status():
             "gpu_flag": os.path.exists(GPU_FLAG),
             "gyro_clients": STATE["gyro_clients"], "gyro_packets": STATE["gyro_packets"],
             "steam_games": steam_games(), "stream_url": stream_url(),
-            "readiness": readiness(),
+            "virtual_display": virtual_display(),
+            "readiness": readiness(), "recovery": STATE["recovery"],
             "moonlightweb": proc_running("MoonlightWeb"),
             "sunshine": proc_running("sunshine"),
             "games": games}
@@ -508,5 +727,6 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     DSU_BRIDGE = DSU()
+    threading.Thread(target=session_watchdog, daemon=True).start()
     print(f"cloud-gaming agent on 127.0.0.1:{PORT}, DSU udp/{DSU_PORT}", flush=True)
     ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()

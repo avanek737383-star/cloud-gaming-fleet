@@ -123,9 +123,19 @@ async function refreshStatus() {
     // Fresh Display 1 app link from the agent: app ids churn when
     // displays change, a stale catalog alias lands on the picker.
     if (st.stream_url) { streamUrl = st.stream_url; $("stream").href = streamUrl; }
+    // Borderless path: on iPhone/iPad, prefer the virtual display
+    // (matches client aspect, no pillarbox/letterbox) — but only
+    // when the agent reports its driver actually ready; otherwise
+    // Display 1 exactly as before.
+    const vd = st.virtual_display;
+    if (vd && vd.ready && vd.stream_url &&
+        /iPhone|iPad/.test(navigator.userAgent)) {
+      streamUrl = vd.stream_url; $("stream").href = streamUrl;
+    }
     $("status").textContent =
       `PC: ${st.gpu}\nStream server: ${st.moonlightweb ? "running" : "NOT running"} · ` +
-      `Running: ${st.running || "nothing"} · Gyro clients: ${st.gyro_clients}`;
+      `Running: ${st.running || "nothing"} · Gyro clients: ${st.gyro_clients}` +
+      (st.recovery && st.recovery.detail ? `\n${st.recovery.detail}` : "");
     render();
   } catch (e) {
     $("status").textContent = "PC agent unreachable — is FREEHPGAMER awake and on the tailnet?";

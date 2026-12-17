@@ -271,3 +271,51 @@ def test_android_center_readiness_gate():
                                 "loading-overlay.js"), encoding="utf-8").read()
     assert "/readiness" in overlay and "Show stream anyway" in overlay
     assert "maybeFinish" in overlay and "gateError" in overlay
+
+
+def test_session_recovery_watchdog():
+    # Dec 16, 2026: closing Windows App left Owner as a disconnected
+    # RDP session while Sunshine captured the console logon desktop
+    # (stutter -> black, game alive). Watchdog must detect the split
+    # and tscon the session back to console automatically.
+    import agent
+    broken = agent.parse_qwinsta(
+        " SESSIONNAME               USERNAME                 ID  STATE\n"
+        ">services                                            0  Disc\n"
+        "                           Owner                     2  Disc\n"
+        " console                                             3  Conn\n"
+        " rdp-tcp                                         65536  Listen\n")
+    assert agent.recovery_decision(broken, True) == ("tscon", 2)
+    assert agent.recovery_decision(broken, False) == ("idle", None)
+    healthy = agent.parse_qwinsta(
+        " console                   Owner                     2  Active\n"
+        " rdp-tcp                                         65536  Listen\n")
+    assert agent.recovery_decision(healthy, True) == ("ok", 2)
+    rdp_active = agent.parse_qwinsta(
+        " rdp-tcp#1                 Owner                     2  Active\n"
+        " console                                             3  Conn\n")
+    # Never yank a live RDP session; warn truthfully instead.
+    assert agent.recovery_decision(rdp_active, True) == ("warn-rdp", 2)
+    src = open(os.path.join(ROOT, "pc-agent", "agent.py"),
+               encoding="utf-8").read()
+    assert '"/dest:console"' in src and "session_watchdog" in src
+    assert "SunshineService" in src  # one bounded service restart
+    assert '"recovery": STATE["recovery"]' in src
+    hub = open(os.path.join(ROOT, "hub", "index.html"),
+               encoding="utf-8").read()
+    assert "st.recovery" in hub  # truthful status, no silent hang
+
+
+def test_virtual_display_borderless_gate():
+    # Borders: 16:9 Display 1 capture pillarboxes on iPhone.
+    # Virtual display link is used only when its driver is ready
+    # (installed but disabled Dec 16, 2026 — enabling is Andrew's
+    # driver-level call), never as a blind switch.
+    src = open(os.path.join(ROOT, "pc-agent", "agent.py"),
+               encoding="utf-8").read()
+    assert "def virtual_display():" in src
+    assert "MoonlightWeb Virtual Display" in src
+    assert "CM_PROB_DISABLED" in src
+    hub = open(os.path.join(ROOT, "hub", "index.html"),
+               encoding="utf-8").read()
+    assert "vd.ready" in hub and "iPhone|iPad" in hub

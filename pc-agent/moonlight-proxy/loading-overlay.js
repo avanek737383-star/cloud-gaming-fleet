@@ -448,19 +448,35 @@
   function autopair() {
     if (autopairStarted || authOk) return;
     autopairStarted = true;
-    pairingPhase = true; render();
-    var identity = null, cryptoMod = null;
+    pairingPhase = true; gateError = null; render();
+    var identity = null, cryptoMod = null, stage = "identity";
     import("/js/util/pairingCrypto.js")
       .then(function (m) { cryptoMod = m; return m.loadOrCreateIdentity(); })
       .catch(function () { return null; })
       .then(function (id) {
         identity = id;
-        return fetch("https://freehpgamer.taile72a68.ts.net:8491/autopair",
+        stage = "mint";
+        // Same-origin via the Caddy proxy (/fleet/autopair -> agent
+        // :8491): the cross-port fetch to :8491 failed on Andrew's
+        // Mac Safari (Dec 17, 2026) even though the agent minted
+        // fine server-side -- Safari private-network/CORS handling
+        // of the second tailnet port is not reliable. Same origin
+        // removes that whole class.
+        return fetch("/fleet/autopair",
                      { method: "POST", cache: "no-store" });
       })
-      .then(function (r) { return r.json(); })
+      .then(function (r) {
+        return r.json().catch(function () { return {}; })
+          .then(function (d) { d._status = r.status; return d; });
+      })
       .then(function (d) {
-        if (!d || !d.ok || !d.pin) throw new Error("autopair mint failed");
+        if (!d || !d.ok || !d.pin) {
+          var e = new Error("mint " + (d._status || "?") +
+            (d.error ? " " + d.error : ""));
+          e.retryAfter = d.retry_after || 0;
+          throw e;
+        }
+        stage = "validate";
         var ua = navigator.userAgent || "";
         var name = /iPhone/.test(ua) ? "iPhone" :
                    /iPad/.test(ua) ? "iPad" :
@@ -487,6 +503,7 @@
         }
       })
       .then(function () {
+        stage = "auth-check";
         return fetch("/api/auth/status", { cache: "no-store" })
           .then(function (r) { return r.json(); });
       })
@@ -496,18 +513,28 @@
         authOk = true; authChecked = true;
         location.reload();
       })
-      .catch(function () {
+      .catch(function (err) {
         // Never lift the curtain onto the PIN page (Andrew: no PIN
-        // anywhere). Retry behind the curtain with backoff; after
-        // the bounded attempts, keep the curtain with a retry
-        // button instead of MoonlightWeb's PIN screen.
+        // anywhere). Retry behind the curtain with backoff that
+        // outlasts the agent's 60 s mint rate-limit window (four
+        // quick attempts all landed inside one window on Andrew's
+        // Mac, Dec 17, 2026); honor retry_after when mint says so.
+        // The failing stage is named so a screenshot is diagnosable.
         autopairStarted = false;
         autopairAttempts += 1;
-        if (autopairAttempts < 4) {
-          setTimeout(autopair, 1000 * Math.pow(2, autopairAttempts));
+        var why = stage + ": " + ((err && err.message) || err);
+        if (autopairAttempts < 8) {
+          var wait = Math.min(45000,
+            1000 * Math.pow(2, autopairAttempts));
+          if (err && err.retryAfter)
+            wait = Math.max(wait, (err.retryAfter + 1) * 1000);
+          gateError = "Pairing this device (" + why +
+            ") — retrying…";
+          render();
+          setTimeout(autopair, wait);
         } else {
-          gateError = "Pairing this device is taking a while — " +
-            "check FREEHPGAMER is awake, then retry.";
+          gateError = "Pairing this device is taking a while (" +
+            why + ") — check FREEHPGAMER is awake, then retry.";
           showRetryPairing();
           render();
         }

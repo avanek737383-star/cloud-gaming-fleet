@@ -474,6 +474,17 @@ def test_autopair_no_pin_anywhere():
     assert "pinPageVisible" in overlay
     assert "fleet-autopair-at" not in overlay  # no 2-min lockout
     assert "Retry pairing" in overlay
+    # Same-origin mint via Caddy (Mac Safari cross-port fetch to
+    # :8491 failed Dec 17, 2026); stage named in retry message;
+    # backoff outlasts the 60 s mint rate-limit window.
+    assert 'fetch("/fleet/autopair"' in overlay
+    assert "8491/autopair" not in overlay
+    assert "retryAfter" in overlay and "autopairAttempts < 8" in overlay
+    caddy = open(os.path.join(
+        ROOT, "pc-agent/moonlight-proxy/Caddyfile"),
+        encoding="utf-8").read()
+    assert "/fleet/autopair" in caddy and "127.0.0.1:8491" in caddy
+    assert "retry_after" in agent_src and "autopair.log" in agent_src
 
 
 def test_android_portrait_direct_touch():

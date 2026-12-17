@@ -57,6 +57,16 @@
 		}
 	}
 
+	# Same-origin autopair mint (Dec 17, 2026): overlay fetches
+	# /fleet/autopair here instead of cross-port to agent :8491,
+	# which Mac Safari would not reliably do. Only the mint
+	# endpoint is exposed; agent admin surface stays off-tailnet.
+	@autopair path /fleet/autopair
+	handle @autopair {
+		rewrite * /autopair
+		reverse_proxy http://127.0.0.1:8491
+	}
+
 	@static path /js/* /css/* /assets/* /locales/*
 	handle @static {
 		root * C:/AI/cloud-gaming-fleet/moonlight-proxy/static

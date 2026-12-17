@@ -208,6 +208,16 @@ def app_link(name):
 # page reloads signed in. Admin itself stays localhost-only (proxy blocks
 # admin keys/writes); this endpoint can only mint a single pairing PIN,
 # rate-limited, and is reachable only via Tailscale Serve on the tailnet.
+def _autopair_log(msg):
+    # Diagnosable pairing attempts (never the PIN itself).
+    try:
+        with open(os.path.join(ROOT, "autopair.log"), "a",
+                  encoding="utf-8") as f:
+            f.write("%s %s\n" % (time.strftime("%Y-%m-%d %H:%M:%S"), msg))
+    except OSError:
+        pass
+
+
 _AUTOPAIR_LOCK = threading.Lock()
 _AUTOPAIR_TIMES = []
 
@@ -216,7 +226,10 @@ def autopair_pin():
     with _AUTOPAIR_LOCK:
         _AUTOPAIR_TIMES[:] = [t for t in _AUTOPAIR_TIMES if now - t < 60]
         if len(_AUTOPAIR_TIMES) >= 6:
-            return {"ok": False, "error": "rate limited"}, 429
+            retry = max(1, int(61 - (now - _AUTOPAIR_TIMES[0])))
+            _autopair_log("rate-limited retry_after=%ds" % retry)
+            return {"ok": False, "error": "rate limited",
+                    "retry_after": retry}, 429
         _AUTOPAIR_TIMES.append(now)
     try:
         token = _mw_json("/api/admin/token")["token"]
@@ -228,8 +241,10 @@ def autopair_pin():
             pin = json.load(resp)["pin"]
         if not re.fullmatch(r"\d{6}", str(pin)):
             raise ValueError("bad pin")
+        _autopair_log("minted")
         return {"ok": True, "pin": pin}, 200
     except Exception as e:
+        _autopair_log("mint failed: %s" % e)
         return {"ok": False, "error": str(e)}, 502
 
 _vd_cache = {"at": 0.0, "value": None}

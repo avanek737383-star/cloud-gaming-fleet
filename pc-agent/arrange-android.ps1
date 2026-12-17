@@ -133,10 +133,14 @@ function Hide-Clutter($windows) {
 }
 
 function Get-RectFractions($arranged) {
-    $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+    # Fractions of the CAPTURE screen (virtual portrait display when
+    # attached for an iPhone stream, else the emulator's screen) —
+    # the overlay confinement test is in stream-frame coordinates.
+    $bounds = $arranged.Bounds
+    if (-not $bounds) { $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds }
     return [ordered]@{
-        x = [math]::Round($arranged.X / $bounds.Width, 4)
-        y = [math]::Round($arranged.Y / $bounds.Height, 4)
+        x = [math]::Round(($arranged.X - $bounds.X) / $bounds.Width, 4)
+        y = [math]::Round(($arranged.Y - $bounds.Y) / $bounds.Height, 4)
         w = [math]::Round($arranged.W / $bounds.Width, 4)
         h = [math]::Round($arranged.H / $bounds.Height, 4) }
 }
@@ -158,7 +162,17 @@ function Center-Phone($emu, $windows) {
     # height = working-area height, width from the phone aspect
     # (plus a little for window chrome / side toolbar). The
     # emulator may enforce its own aspect; re-read and recenter.
-    $wa = [System.Windows.Forms.Screen]::FromHandle($emu.Hwnd).WorkingArea
+    # iPhone path: MoonlightWeb attaches the virtual display at the
+    # client's portrait shape for the stream — if a portrait screen
+    # exists, the phone belongs centered on THAT capture, filling it.
+    # No portrait screen (Mac/Display 1) keeps the emulator's screen.
+    $screen = [System.Windows.Forms.Screen]::AllScreens |
+        Where-Object { $_.Bounds.Height -gt $_.Bounds.Width } |
+        Select-Object -First 1
+    if (-not $screen) {
+        $screen = [System.Windows.Forms.Screen]::FromHandle($emu.Hwnd)
+    }
+    $wa = $screen.WorkingArea
     $h = $wa.Height
     $w = [int]($h * 1440 / 3120) + 56
     $x = $wa.X + [int](($wa.Width - $w) / 2)
@@ -178,6 +192,7 @@ function Center-Phone($emu, $windows) {
     $fg = [FleetWin]::GetForegroundWindow()
     Log "centered rect=$x2,$y2 ${actualW}x${actualH} work=$($wa.Width)x$($wa.Height) fgMatch=$($fg -eq $emu.Hwnd)"
     return [pscustomobject]@{ X = $x2; Y = $y2; W = $actualW; H = $actualH
+        Bounds = $screen.Bounds
         WorkW = $wa.Width; WorkH = $wa.Height; Focused = ($fg -eq $emu.Hwnd) }
 }
 

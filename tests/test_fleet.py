@@ -319,6 +319,14 @@ def test_virtual_display_borderless_gate():
     hub = open(os.path.join(ROOT, "hub", "index.html"),
                encoding="utf-8").read()
     assert "vd.ready" in hub and "iPhone|iPad" in hub
+    # v1.0.19: driver enabled with iPhone modes; agent reports them
+    # from vdd_settings.xml, arrange centers on portrait capture.
+    assert "2556x1179" in src and "1179x2556" in src
+    assert "iphone_modes" in src and "vdd_settings.xml" in src
+    arrange = open(os.path.join(ROOT, "pc-agent", "arrange-android.ps1"),
+                   encoding="utf-8").read()
+    assert "Bounds.Height -gt $_.Bounds.Width" in arrange
+    assert "arranged.Bounds" in arrange
 
 
 def test_single_active_session_lifecycle():

@@ -199,14 +199,18 @@ def virtual_display():
     """MoonlightWeb Virtual Display readiness for borderless,
     client-aspect streaming (iPhone especially: 16:9 capture
     pillarboxes on a 19.5:9 screen, letterboxes in portrait).
-    The VDD driver is installed but was DISABLED on Dec 16, 2026
-    (CM_PROB_DISABLED), which is why the Virtual Display tile was
-    dead. Enabling a display driver is Andrew's call, so this only
-    reports readiness; the hub uses the virtual display link only
-    when ready is True, otherwise Display 1 exactly as before.
-    Integration point: Android center/focus geometry assumes the
-    Display 1 capture — arrange-android.ps1 needs the virtual
-    display's portrait geometry before Android uses this path."""
+    The VDD driver was DISABLED (CM_PROB_DISABLED) until Andrew
+    approved enabling it on Dec 16, 2026; the device node is now
+    Started and C:\\VirtualDisplayDriver\\vdd_settings.xml carries
+    iPhone modes 2556x1179 + 1179x2556 alongside the 16:9 modes
+    (backup vdd_settings.xml.bak-20261216-pre-iphone; rollback is
+    pnputil /disable-device ROOT\\DISPLAY\\0000). MoonlightWeb
+    attaches the virtual display per stream at the client's size
+    and restores the physical layout after; the hub uses the
+    virtual display link only when ready is True, otherwise
+    Display 1 exactly as before. arrange-android.ps1 centers the
+    emulator on a portrait (virtual) screen when one is attached,
+    so Android fills the iPhone-shaped capture."""
     now = time.time()
     if _vd_cache["value"] is not None and now - _vd_cache["at"] < 60:
         return _vd_cache["value"]
@@ -225,7 +229,18 @@ def virtual_display():
             detail = "virtual display driver present, not started"
     except Exception as exc:
         detail = f"virtual display check failed: {exc}"
+    resolutions = []
+    try:
+        xml = open(r"C:\VirtualDisplayDriver\vdd_settings.xml",
+                   encoding="utf-8", errors="ignore").read()
+        resolutions = [f"{w}x{h}" for w, h in re.findall(
+            r"<width>(\d+)</width>\s*<height>(\d+)</height>", xml)]
+    except OSError:
+        pass
     value = {"ready": ready, "detail": detail,
+             "resolutions": resolutions,
+             "iphone_modes": all(m in resolutions for m in
+                                 ("2556x1179", "1179x2556")),
              "stream_url": app_link("MoonlightWeb Virtual Display")
              if ready else None}
     _vd_cache.update(at=now, value=value)

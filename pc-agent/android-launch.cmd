@@ -5,4 +5,4 @@ rem SDK + AVD live on Y: because C: is nearly full.
 set ANDROID_HOME=Y:\Android\Sdk
 set ANDROID_SDK_ROOT=Y:\Android\Sdk
 set ANDROID_AVD_HOME=Y:\Android\avd
-start "" "Y:\Android\Sdk\emulator\emulator.exe" -avd AndrewAndroid -gpu host
+start "" "Y:\Android\Sdk\emulator\emulator.exe" -avd AndrewAndroid -gpu swiftshader_indirect -crash-report-mode disabled

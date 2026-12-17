@@ -19,7 +19,7 @@ $hash = (Get-FileHash $src -Algorithm SHA256).Hash.Substring(0, 8).ToLower()
 $tag = '        <script src="/js/fleet-loading.js?v=' + $hash + '"></script>'
 Copy-Item $index "$index.bak-fleet-loading" -Force
 if ($html -match 'fleet-loading\.js') {
-    $html = $html -replace '(?m)^\s*<script async src="/js/fleet-loading\.js[^"]*"></script>', $tag
+    $html = $html -replace '(?m)^\s*<script (async )?src="/js/fleet-loading\.js[^"]*"></script>', $tag
 } else {
     $html = $html -replace '(?m)^(\s*<script async src="/js/bootWatch\.js)', ($tag + "`r`n" + '$1')
 }

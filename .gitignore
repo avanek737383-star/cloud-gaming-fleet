@@ -1,3 +1,5 @@
 __pycache__/
 *.pyc
 pc-screen*.png
+hub/server.log
+hub/server-error.log

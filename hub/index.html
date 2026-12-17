@@ -36,7 +36,9 @@
   html { overflow-x: clip; }
   body { margin: 0 auto; width: 100%; max-width: 1680px; overflow-x: clip; font-family: -apple-system, system-ui, sans-serif;
          background: var(--bg); color: var(--text);
-         padding: max(16px, env(safe-area-inset-top)) 16px calc(24px + env(safe-area-inset-bottom)); }
+         padding: calc(76px + env(safe-area-inset-top)) 16px calc(24px + env(safe-area-inset-bottom)); }
+  /* 76px top pad: Service Launcher Awake/X pills float top-right
+     and overlapped the title (Andrew Dec 17 5:16 PM). */
   h1 { font-size: 28px; margin: 4px 0 2px; }
   .sub { color: var(--muted); margin-bottom: 14px; font-size: 14px; }
   #status { background: var(--surface); border: 1px solid var(--status-border); border-radius: 14px; padding: 12px 14px;

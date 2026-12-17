@@ -780,6 +780,14 @@ def stop():
         os.remove(GPU_FLAG)
     except OSError:
         pass
+    # Session-scoped display wake (Andrew Dec 17): VIDEOIDLE was
+    # zeroed only for the session; restore normal 5-min sleep so
+    # the display sleeps at night (no bathroom blinding). Wake
+    # script also restores; this covers it being killed.
+    for kind in ("ac", "dc"):
+        subprocess.run(["powercfg", "/change",
+                        f"monitor-timeout-{kind}", "5"],
+                       capture_output=True, timeout=15)
     STATE["running"] = None
     STATE["since"] = None
     _persist_state()

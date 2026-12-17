@@ -470,7 +470,7 @@ def test_autopair_no_pin_anywhere():
     # PIN page never visible (Andrew Dec 17 Mac Safari): curtain
     # requires confirmed auth, PIN page excluded from ready(), and
     # autopair retries behind the curtain instead of lifting it.
-    assert "authOk || videoLive" in overlay
+    assert "authOk && frameLive()" in overlay
     assert "pinPageVisible" in overlay
     assert "fleet-autopair-at" not in overlay  # no 2-min lockout
     assert "Retry pairing" in overlay
@@ -552,3 +552,18 @@ def test_standalone_launch_posts_before_navigating():
     launch = hub[hub.index("async function launch"):]
     assert launch.index('"/launch"') < launch.index("location.href = fleetUrl")
     assert "keepalive: true" in launch
+
+
+def test_white_frame_curtain_and_wake_v134():
+    overlay = open(os.path.join(ROOT, "pc-agent", "moonlight-proxy",
+                   "loading-overlay.js"), encoding="utf-8").read()
+    # Advancing video alone must not lift curtain (uniform white).
+    assert "videoAdvances >= 2) return true" not in overlay
+    assert "max - min > 24" in overlay
+    wake = open(os.path.join(ROOT, "pc-agent", "wake-display.ps1"),
+                encoding="utf-8").read()
+    assert "monitor-timeout-ac 0" in wake
+    assert "SC_MONITORPOWER" in wake
+    assert "monitor-timeout-ac $mins" in wake  # restore, session-scoped
+    hub = open(os.path.join(ROOT, "hub", "index.html"), encoding="utf-8").read()
+    assert "calc(76px + env(safe-area-inset-top))" in hub

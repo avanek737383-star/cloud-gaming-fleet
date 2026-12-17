@@ -580,15 +580,20 @@
     // capturing a powered-off display (300s VIDEOIDLE, ~20h idle) and
     // the old ready() lifted the curtain on canvas+STOP chrome alone.
     // Reveal only on a real, non-uniform, advancing frame.
+    // v1.0.34: advancing video alone is NOT proof — Sunshine happily
+    // streams advancing uniform-white frames from a sleeping display
+    // (Andrew 5:16 PM retest). Pixel variance is mandatory; probe
+    // whichever surface carries the frame (video or canvas).
     var v = document.querySelector("video");
-    if (v && v.videoWidth > 0 && v.readyState >= 2) {
-      if (v.currentTime > lastVideoTime + 0.05) {
-        lastVideoTime = v.currentTime; videoAdvances += 1;
-      }
-      if (videoAdvances >= 2) return true;
+    if (v && v.videoWidth > 0 && v.readyState >= 2 &&
+        v.currentTime > lastVideoTime + 0.05) {
+      lastVideoTime = v.currentTime; videoAdvances += 1;
     }
-    var c = document.querySelector("canvas.stream-canvas,canvas");
-    if (c && c.width > 16 && c.height > 16) {
+    var c = (v && v.videoWidth > 16) ? v :
+      document.querySelector("canvas.stream-canvas,canvas");
+    var cw = c ? (c.videoWidth || c.width) : 0;
+    var ch = c ? (c.videoHeight || c.height) : 0;
+    if (c && cw > 16 && ch > 16) {
       try {
         var probe = document.createElement("canvas");
         probe.width = 16; probe.height = 16;

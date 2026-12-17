@@ -223,3 +223,13 @@ def test_stream_url_resolved_by_name():
                                 "loading-overlay.js"), encoding="utf-8").read()
     assert "NOT PAIRED" in overlay
     assert "MoonlightWeb Virtual Display" in overlay
+
+
+def test_phone_rotation_drives_android():
+    agent_src = open(os.path.join(ROOT, "pc-agent", "agent.py"),
+                     encoding="utf-8").read()
+    assert "class EmulatorSensors" in agent_src
+    assert "sensor set acceleration" in agent_src
+    assert "EMULATOR_SENSORS.send_gravity" in agent_src
+    hub = open(os.path.join(ROOT, "hub", "index.html"), encoding="utf-8").read()
+    assert "screen.orientation.angle" in hub

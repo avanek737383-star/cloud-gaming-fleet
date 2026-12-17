@@ -288,6 +288,57 @@ class DSU:
                 pass
 
 
+
+class EmulatorSensors:
+    """Phone gravity -> Android emulator accelerometer (Dec 16, 2026).
+
+    Andrew: mobile-to-mobile is the point ("essentially having a 2 in 1
+    phone"), so rotating the phone should rotate Android. The emulator
+    console accepts `sensor set acceleration x:y:z`; Android's own
+    auto-rotate then decides per app, so landscape-locked games keep
+    their lock and portrait apps follow the phone. iOS reports gravity
+    pointing down (-9.8 on the down axis); Android's accelerometer
+    reports the reaction force (+9.8 up), hence the negation.
+    Throttled to 10 Hz; silently absent when no emulator is running.
+    """
+    def __init__(self):
+        self.sock = None
+        self.last = 0.0
+        self.lock = threading.Lock()
+
+    def _connect(self):
+        token_path = os.path.join(os.path.expanduser("~"),
+                                  ".emulator_console_auth_token")
+        token = open(token_path, encoding="utf-8").read().strip()
+        sock = socket.create_connection(("127.0.0.1", 5554), timeout=3)
+        sock.recv(4096)
+        sock.sendall(f"auth {token}\n".encode())
+        sock.recv(4096)
+        self.sock = sock
+
+    def send_gravity(self, ax, ay, az):
+        now = time.time()
+        if now - self.last < 0.1:
+            return
+        self.last = now
+        with self.lock:
+            try:
+                if self.sock is None:
+                    self._connect()
+                self.sock.sendall(
+                    f"sensor set acceleration {-ax:.3f}:{-ay:.3f}:{-az:.3f}\n".encode())
+                self.sock.settimeout(0.05)
+                try:
+                    self.sock.recv(4096)
+                except OSError:
+                    pass
+            except OSError:
+                self.sock = None
+
+
+EMULATOR_SENSORS = EmulatorSensors()
+
+
 DSU_BRIDGE = None  # created in main; tests import packet builder via class
 
 
@@ -354,6 +405,11 @@ class Handler(BaseHTTPRequestHandler):
             if msg.get("calibrate"):
                 bias = {"gx": msg.get("gx", 0), "gy": msg.get("gy", 0), "gz": msg.get("gz", 0)}
                 continue
+            # Phone gravity also drives the Android emulator's
+            # accelerometer, so rotating the phone rotates Android
+            # (per-app locks still win inside Android).
+            EMULATOR_SENSORS.send_gravity(
+                msg.get("ax", 0), msg.get("ay", 0), msg.get("az", 0))
             if DSU_BRIDGE:
                 # Phone portrait axes -> controller axes, landscape play.
                 # Sign/order tuning happens live per emulator; see README.

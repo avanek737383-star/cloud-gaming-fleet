@@ -169,7 +169,10 @@ function onMotion(e) {
   lastSent = now;
   const a = e.accelerationIncludingGravity || {}, r = e.rotationRate || {};
   lastMotion = {ax: a.x || 0, ay: a.y || 0, az: a.z || 0,
-                gx: r.beta || 0, gy: r.gamma || 0, gz: r.alpha || 0};
+                gx: r.beta || 0, gy: r.gamma || 0, gz: r.alpha || 0,
+                // Screen angle rides along: the agent forwards gravity to
+                // the Android emulator so rotating the phone rotates it.
+                angle: (screen.orientation && screen.orientation.angle) || 0};
   if (gyroWs && gyroWs.readyState === 1) gyroWs.send(JSON.stringify(lastMotion));
 }
 $("calibrate").onclick = () => {

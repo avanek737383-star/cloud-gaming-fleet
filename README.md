@@ -52,6 +52,14 @@ and are copied to `Y:\CloudGaming\` on the PC.
 
 ## Version
 
+1.0.38 — Dec 17, 2026. Pairing mint storm fix: the overlay's
+150 ms watcher restarted autopair during its own retry backoff
+(and after exhaustion), minting ~7x/sec into the agent's 429 and
+flickering/stacking curtain text on Andrew's Mac. Backoff and
+exhaustion are now sticky (only the Retry button resets), the
+overlay is single-instance, the label wraps in a bounded width,
+and the mint limit is 12/min for multi-device headroom.
+
 1.0.37 — Dec 17, 2026. Removed the PC Desktop card (whole
 FREEHPGAMER desktop view) at Andrew's request — it defeats the
 console-like purpose; games launch straight into their stream.

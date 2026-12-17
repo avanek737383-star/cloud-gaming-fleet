@@ -3,6 +3,11 @@
 // the way the moment the stream UI actually appears.
 (function () {
   "use strict";
+  // Single instance (Dec 17, 2026 Mac video): a second copy of this
+  // script stacked a second curtain/label over the first and both
+  // autopair loops hammered mint. One overlay per page, period.
+  if (window.__fleetLoadingOverlay) return;
+  window.__fleetLoadingOverlay = true;
 
   // Android portrait + direct touch (Andrew live test Dec 17, 2026):
   // MoonlightWeb's device size is forced landscape, so the virtual
@@ -443,10 +448,16 @@
   // two minutes per tab; if it fails, the curtain lifts and MoonlightWeb's
   // own PIN screen is the honest fallback.
   var autopairStarted = false, autopairAttempts = 0;
+  // Backoff is sticky: the 150 ms watcher (checkAuth/checkRefusal)
+  // must not restart autopair during the retry wait or after
+  // exhaustion -- that bypass minted ~7x/sec, tripped the agent's
+  // 429, and flickered the curtain label (Dec 17, 2026 Mac MK8).
+  var autopairNextAt = 0, autopairExhausted = false;
   function autopair() {
-    if (autopairStarted || authOk) return;
+    if (autopairStarted || authOk || autopairExhausted) return;
+    if (Date.now() < autopairNextAt) return;
     autopairStarted = true;
-    pairingPhase = true; gateError = null; render();
+    pairingPhase = true; render();
     var identity = null, cryptoMod = null, stage = "identity";
     import("/js/util/pairingCrypto.js")
       .then(function (m) { cryptoMod = m; return m.loadOrCreateIdentity(); })
@@ -526,11 +537,13 @@
             1000 * Math.pow(2, autopairAttempts));
           if (err && err.retryAfter)
             wait = Math.max(wait, (err.retryAfter + 1) * 1000);
+          autopairNextAt = Date.now() + wait;
           gateError = "Pairing this device (" + why +
-            ") — retrying…";
+            ") — retrying in " + Math.ceil(wait / 1000) + "s…";
           render();
           setTimeout(autopair, wait);
         } else {
+          autopairExhausted = true;
           gateError = "Pairing this device is taking a while (" +
             why + ") — check FREEHPGAMER is awake, then retry.";
           showRetryPairing();
@@ -546,7 +559,8 @@
     btn.style.cssText = "padding:10px 18px;border-radius:999px;border:0;" +
       "background:#7c3aed;color:#fff;font-size:15px;font-weight:600";
     btn.onclick = function () {
-      autopairAttempts = 0; gateError = null; btn.remove(); autopair();
+      autopairAttempts = 0; autopairExhausted = false;
+      autopairNextAt = 0; gateError = null; btn.remove(); autopair();
     };
     overlay.appendChild(btn);
   }
@@ -618,6 +632,7 @@
   }
   function build() {
     if (overlay || !document.body) return;
+    if (document.getElementById("fleet-loading")) return;
     overlay = document.createElement("div");
     overlay.id = "fleet-loading";
     overlay.setAttribute("role", "status");
@@ -628,7 +643,8 @@
       "color:#e8f6ff;font-family:-apple-system,system-ui,sans-serif;" +
       "transition:opacity .3s ease;padding:24px;text-align:center";
     label = document.createElement("div");
-    label.style.cssText = "font-size:18px;font-weight:600;letter-spacing:.02em";
+    label.style.cssText = "font-size:18px;font-weight:600;letter-spacing:.02em;" +
+      "max-width:min(560px,90vw);line-height:1.45;overflow-wrap:break-word";
     var track = document.createElement("div");
     track.style.cssText =
       "width:min(320px,80vw);height:10px;border-radius:999px;" +

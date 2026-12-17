@@ -568,3 +568,19 @@ def test_white_frame_curtain_and_wake_v134():
     assert "monitor-timeout-ac $mins" in wake  # restore, session-scoped
     hub = open(os.path.join(ROOT, "hub", "index.html"), encoding="utf-8").read()
     assert "calc(76px + env(safe-area-inset-top))" in hub
+
+
+def test_autopair_backoff_sticky_no_mint_storm_v138():
+    # Dec 17, 2026 Mac MK8 video: watcher restarted autopair during
+    # backoff/exhaustion -> ~7 mints/sec -> 429 + flickering text.
+    overlay = open(os.path.join(
+        ROOT, "pc-agent/moonlight-proxy/loading-overlay.js"),
+        encoding="utf-8").read()
+    assert "__fleetLoadingOverlay" in overlay  # single instance
+    assert "autopairNextAt" in overlay and "autopairExhausted" in overlay
+    assert "Date.now() < autopairNextAt" in overlay
+    assert "autopairExhausted = true" in overlay
+    assert "max-width:min(560px,90vw)" in overlay
+    agent_src = open(os.path.join(ROOT, "pc-agent/agent.py"),
+                     encoding="utf-8").read()
+    assert "len(_AUTOPAIR_TIMES) >= 12" in agent_src

@@ -223,7 +223,7 @@ def autopair_pin():
     now = time.time()
     with _AUTOPAIR_LOCK:
         _AUTOPAIR_TIMES[:] = [t for t in _AUTOPAIR_TIMES if now - t < 60]
-        if len(_AUTOPAIR_TIMES) >= 6:
+        if len(_AUTOPAIR_TIMES) >= 12:  # legit multi-device/reload headroom; overlay backoff is the real guard
             retry = max(1, int(61 - (now - _AUTOPAIR_TIMES[0])))
             _autopair_log("rate-limited retry_after=%ds" % retry)
             return {"ok": False, "error": "rate limited",

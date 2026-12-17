@@ -71,14 +71,15 @@
 <div id="cards"></div>
 <div id="toast"></div>
 <script>
-let catalog = null, present = {}, steamGames = [], gyroWs = null, lastMotion = null;
+let catalog = null, present = {}, steamGames = [], gyroWs = null, lastMotion = null, streamUrl = null;
 const $ = id => document.getElementById(id);
 function toast(msg) { const t = $("toast"); t.textContent = msg; t.classList.add("show");
   clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), 2600); }
 
 async function load() {
   catalog = await (await fetch("catalog.json")).json();
-  $("stream").href = catalog.pc.stream_url;
+  streamUrl = catalog.pc.stream_url;
+  $("stream").href = streamUrl;
   render();
   refreshStatus();
   setInterval(refreshStatus, 15000);
@@ -108,6 +109,9 @@ async function refreshStatus() {
     present = {};
     st.games.forEach(g => present[g.system + "/" + g.game] = g.present);
     steamGames = st.steam_games || [];
+    // Fresh Display 1 app link from the agent: app ids churn when
+    // displays change, a stale catalog alias lands on the picker.
+    if (st.stream_url) { streamUrl = st.stream_url; $("stream").href = streamUrl; }
     $("status").textContent =
       `PC: ${st.gpu}\nStream server: ${st.moonlightweb ? "running" : "NOT running"} · ` +
       `Running: ${st.running || "nothing"} · Gyro clients: ${st.gyro_clients}`;
@@ -122,7 +126,7 @@ async function launch(system, game) {
   // Display 1, the desktop the game launches on — then tell the PC to
   // launch. The hub tab stays alive behind the stream, so gyro keeps
   // streaming. No PIN: the proxy injects a session, Tailscale is the gate.
-  const streamTab = window.open(catalog.pc.stream_url, "_blank");
+  const streamTab = window.open(streamUrl || catalog.pc.stream_url, "_blank");
   toast("Launching — stream opening ▶");
   try {
     const r = await (await fetch(catalog.pc.agent_url + "/launch", {
@@ -132,7 +136,7 @@ async function launch(system, game) {
       if (streamTab) streamTab.close();
       toast("Launch failed: " + r.error);
     } else if (!streamTab) {
-      location.href = catalog.pc.stream_url;  // popup blocked: go same-tab
+      location.href = streamUrl || catalog.pc.stream_url;  // popup blocked: go same-tab
     }
   } catch (e) { toast("PC agent unreachable"); }
   refreshStatus();

@@ -23,6 +23,7 @@ import struct
 import subprocess
 import threading
 import time
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -116,6 +117,47 @@ def steam_games():
     return sorted(games, key=lambda g: g["name"].lower())
 
 
+STREAM_BASE = "https://freehpgamer.taile72a68.ts.net:8490"
+MW_PROXY = "http://127.0.0.1:8492"  # Caddy proxy injects the no-PIN session
+_stream_cache = {"url": None, "at": 0.0}
+
+
+def _mw_json(path, body=None):
+    req = urllib.request.Request(
+        MW_PROXY + path,
+        data=json.dumps(body).encode() if body is not None else None,
+        headers={"Host": "freehpgamer.taile72a68.ts.net:8490",
+                 "Content-Type": "application/json"},
+        method="POST" if body is not None else "GET")
+    with urllib.request.urlopen(req, timeout=5) as resp:
+        return json.load(resp)
+
+
+def stream_url():
+    """Fresh #go= app link for Display 1, resolved by name.
+
+    MoonlightWeb app ids churn when displays change (Display 1 was id 1
+    when the catalog alias was minted, id 2 on Dec 16, 2026 — the stale
+    alias resolved state=missing and Andrew landed on the app picker).
+    Resolving by name at status time keeps one-tap auto-start working.
+    Cached 60 s; falls back to the catalog URL on any failure.
+    """
+    now = time.time()
+    if _stream_cache["url"] and now - _stream_cache["at"] < 60:
+        return _stream_cache["url"]
+    try:
+        apps = _mw_json("/api/hosts/moonlightweb-native-host/apps")["apps"]
+        display = next(a for a in apps if a["name"] == "Display 1")
+        alias = _mw_json("/api/app-links", {
+            "host_uuid": "moonlightweb-native-host",
+            "app_id": display["id"]})["alias"]
+        url = f"{STREAM_BASE}/#go={alias}"
+        _stream_cache.update(url=url, at=now)
+        return url
+    except Exception:
+        return CATALOG["pc"]["stream_url"]
+
+
 def status():
     games = []
     for system in CATALOG["systems"]:
@@ -130,7 +172,7 @@ def status():
             "running": STATE["running"], "since": STATE["since"],
             "gpu_flag": os.path.exists(GPU_FLAG),
             "gyro_clients": STATE["gyro_clients"], "gyro_packets": STATE["gyro_packets"],
-            "steam_games": steam_games(),
+            "steam_games": steam_games(), "stream_url": stream_url(),
             "moonlightweb": proc_running("MoonlightWeb"),
             "sunshine": proc_running("sunshine"),
             "games": games}

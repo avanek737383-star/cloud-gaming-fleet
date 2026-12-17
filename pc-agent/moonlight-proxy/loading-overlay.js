@@ -63,6 +63,26 @@
     if (ready()) finish();
   }
 
+
+  // Picker cleanup (Dec 16, 2026): the Virtual Display tile is dead
+  // (virtual display disabled; Andrew's tap did nothing) and the two
+  // NOT PAIRED FREEHPGAMER cards are Sunshine-discovery duplicates of
+  // this same PC — the READY native host is the one that streams.
+  // Hide both so the picker, when seen at all, shows only real choices.
+  function tidyPicker() {
+    document.querySelectorAll(".host-card").forEach(function (card) {
+      if (/NOT PAIRED/.test(card.textContent || "")) card.style.display = "none";
+    });
+    document.querySelectorAll(".app-card").forEach(function (card) {
+      if (/MoonlightWeb Virtual Display/.test(card.textContent || ""))
+        card.style.display = "none";
+    });
+  }
+  try {
+    new MutationObserver(tidyPicker).observe(document.documentElement,
+      { childList: true, subtree: true });
+  } catch (e) { /* picker stays as-is */ }
+
   try {
     var po = new PerformanceObserver(function (list) {
       list.getEntries().forEach(function (e) {

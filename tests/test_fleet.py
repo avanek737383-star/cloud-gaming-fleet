@@ -120,9 +120,9 @@ def test_stream_auto_launch_no_pin():
     # One tap: hub opens the MoonlightWeb #go= app link for Display 1
     # and launches the game; no PIN (proxy injects a minted session).
     catalog = json.load(open(os.path.join(ROOT, "catalog.json"), encoding="utf-8"))
-    assert catalog["pc"]["stream_url"].endswith("/#go=Q2I94YnTIB")
+    assert catalog["pc"]["stream_url"].endswith("/#go=c0cXDKWDU2")  # fallback; agent resolves fresh by name
     html = open(os.path.join(ROOT, "hub", "index.html"), encoding="utf-8").read()
-    assert 'window.open(catalog.pc.stream_url, "_blank")' in html
+    assert "window.open(streamUrl || catalog.pc.stream_url" in html
     assert "pairing PIN" not in html
     assert "no PIN, Tailscale is the gate" in html
     caddy = open(os.path.join(ROOT, "pc-agent", "moonlight-proxy", "Caddyfile"),
@@ -205,3 +205,21 @@ if __name__ == "__main__":
     print("11/11 pass")
 
 
+
+
+def test_stream_url_resolved_by_name():
+    # Dec 16, 2026: Display 1 app id churned 1 -> 2, catalog alias went
+    # state=missing, hub tap landed on the MoonlightWeb picker. The agent
+    # must resolve Display 1 by name and the hub must use that fresh URL.
+    agent_src = open(os.path.join(ROOT, "pc-agent", "agent.py"),
+                     encoding="utf-8").read()
+    assert "def stream_url():" in agent_src
+    assert "\"Display 1\"" in agent_src
+    assert "\"stream_url\": stream_url()" in agent_src
+    hub = open(os.path.join(ROOT, "hub", "index.html"), encoding="utf-8").read()
+    assert "st.stream_url" in hub
+    assert "window.open(streamUrl || catalog.pc.stream_url" in hub
+    overlay = open(os.path.join(ROOT, "pc-agent", "moonlight-proxy",
+                                "loading-overlay.js"), encoding="utf-8").read()
+    assert "NOT PAIRED" in overlay
+    assert "MoonlightWeb Virtual Display" in overlay

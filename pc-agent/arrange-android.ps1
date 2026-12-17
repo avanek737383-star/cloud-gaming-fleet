@@ -184,11 +184,11 @@ function Get-RectFractions($arranged) {
     $fw = $arranged.W / $bounds.Width; $fh = $arranged.H / $bounds.Height
     # Clamp to frame: oversized window = full-frame rect, never the
     # nonsense negative/>1 rect confinement choked on Dec 17, 2026.
-    $cx = [math]::Max(0, [math]::Min(1, $fx)); $cy = [math]::Max(0, [math]::Min(1, $fy))
+    $cx = [math]::Max(0.0, [math]::Min(1.0, $fx)); $cy = [math]::Max(0.0, [math]::Min(1.0, $fy))
     return [ordered]@{
         x = [math]::Round($cx, 4); y = [math]::Round($cy, 4)
-        w = [math]::Round([math]::Min(1 - $cx, $fw), 4)
-        h = [math]::Round([math]::Min(1 - $cy, $fh), 4) }
+        w = [math]::Round([math]::Min(1.0 - $cx, $fw), 4)
+        h = [math]::Round([math]::Min(1.0 - $cy, $fh), 4) }
 }
 
 function Set-Taskbar($show) {

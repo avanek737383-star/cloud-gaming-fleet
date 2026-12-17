@@ -9,7 +9,7 @@ and are copied to `Y:\CloudGaming\` on the PC.
 
 - **Hub** (`hub/`, NUC, Tailscale Serve :8490 → local :8130) — the picker
   page: one card per system (Wii/GameCube, Wii U, 3DS, Epic/Rocket League,
-  modern Android, legacy Android, PC desktop), live PC status, launch/stop,
+  modern Android, legacy Android, Steam, PC desktop), live PC status, launch/stop,
   gyro toggle. Registered in the Service Launcher as "Cloud Gaming".
 - **PC agent** (`pc-agent/agent.py`, FREEHPGAMER, localhost :8491,
   Tailscale Serve :8491) — status, launch/stop, and the gyro bridge.
@@ -45,9 +45,17 @@ and are copied to `Y:\CloudGaming\` on the PC.
 | Rocket League & Epic | Epic Launcher | Launcher present; Rocket League not installed yet (empty Y: folder) |
 | Android (modern) | Official Android Emulator | Android 16 / API 36 Google Play x86_64 image (AVD AndrewAndroid on Y:\\Android, Pixel 7 Pro profile, 4 GB RAM, 16 GB data, host GPU, WHPX accel); boot-verified headless Dec 16, 2026 (Play Store + GMS present, arm64 translation listed). |
 | Android 2.3 (legacy) | VirtualBox | Archived Android-x86 2.3 VM ISO (Internet Archive) installed to Y:\\Android\\legacy\\Android-2.3-Legacy (4 GB disk, 2 GB fake SD, GRUB, read-write /system); boot-verified to the Gingerbread home screen Dec 16, 2026. Hot Pursuit next. |
+| Steam | Steam Big Picture | Live; signed-in account, Terraria + tModLoader installed on C:, direct-launch buttons; Stop leaves Steam running for downloads |
 | PC Desktop | MoonlightWeb/Steam | Live |
 
 ## Version
+
+1.0.10 — Dec 16, 2026. Steam gets its own hub card at Andrew's request
+so Windows Steam games are playable over the cloud stream: Big
+Picture for controller-friendly library browsing, plus direct
+Terraria (105600) and tModLoader (1281930) launch buttons via
+Steam -applaunch. Same one-tap stream + gpu-busy pattern; Stop game
+deliberately does not kill Steam, so downloads/updates keep going.
 
 1.0.9 — Dec 16, 2026. Stream page first load fixed after Andrew's Mac
 Safari test stalled twice at the loading percent and hit MoonlightWeb's

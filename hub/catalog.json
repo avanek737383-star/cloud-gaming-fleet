@@ -169,6 +169,32 @@
    "status": "ready"
   },
   {
+   "desc": "Windows Steam games over the cloud stream. Big Picture is controller-friendly for browsing your library; installed games can also launch directly.",
+   "engine": "Steam Big Picture",
+   "games": [
+    {
+     "id": "bigpicture",
+     "name": "Steam Big Picture — browse & play",
+     "path": ""
+    },
+    {
+     "id": "terraria",
+     "name": "Terraria",
+     "path": ""
+    },
+    {
+     "id": "tmodloader",
+     "name": "tModLoader",
+     "path": ""
+    }
+   ],
+   "icon": "♨️",
+   "id": "steam",
+   "name": "Steam",
+   "note": "Signed in as avanek2005; Terraria + tModLoader installed on C:. Stop game leaves Steam running so downloads/updates keep going.",
+   "status": "ready"
+  },
+  {
    "desc": "The whole FREEHPGAMER desktop in the browser — Steam Big Picture and everything else.",
    "engine": "MoonlightWeb",
    "games": [
@@ -184,5 +210,5 @@
    "status": "ready"
   }
  ],
- "version": "1.0.9"
+ "version": "1.0.10"
 }

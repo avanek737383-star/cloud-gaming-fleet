@@ -12,7 +12,7 @@ def test_catalog_systems():
     catalog = json.load(open(os.path.join(ROOT, "catalog.json"), encoding="utf-8"))
     ids = [s["id"] for s in catalog["systems"]]
     assert ids == ["dolphin", "cemu", "azahar", "epic", "android",
-                   "android-legacy", "desktop"], ids
+                   "android-legacy", "steam", "desktop"], ids
     for system in catalog["systems"]:
         assert system["games"], system["id"]
 
@@ -173,6 +173,17 @@ def test_static_assets_served_by_caddy():
     assert "MoonlightWeb\\frontend" in sync and "GZipStream" in sync
 
 
+def test_steam_card():
+    import agent
+    catalog = json.load(open(os.path.join(ROOT, "catalog.json"), encoding="utf-8"))
+    steam = next(s for s in catalog["systems"] if s["id"] == "steam")
+    assert steam["status"] == "ready"
+    assert [g["id"] for g in steam["games"]] == ["bigpicture", "terraria", "tmodloader"]
+    assert agent.LAUNCH["steam"]["args"] == ["-bigpicture"]
+    assert agent.LAUNCH["steam/terraria"]["args"] == ["-applaunch", "105600"]
+    assert agent.LAUNCH["steam/tmodloader"]["args"] == ["-applaunch", "1281930"]
+    assert "steam" not in agent.KILL  # Stop leaves Steam/downloads running
+
 if __name__ == "__main__":
     test_catalog_systems()
     test_dsu_packet_shape()
@@ -184,4 +195,7 @@ if __name__ == "__main__":
     test_stream_auto_launch_no_pin()
     test_legacy_android_and_loading_overlay()
     test_static_assets_served_by_caddy()
-    print("10/10 pass")
+    test_steam_card()
+    print("11/11 pass")
+
+

@@ -45,9 +45,17 @@ LAUNCH = {
                 "args": [], "proc": "qemu-system-x86_64"},
     "android-legacy": {"exe": r"C:\Program Files\Oracle\VirtualBox\VirtualBoxVM.exe",
                        "args": ["--startvm", "Android-2.3-Legacy"], "proc": "VirtualBoxVM"},
+    "steam": {"exe": r"C:\Program Files (x86)\Steam\Steam.exe",
+              "args": ["-bigpicture"], "proc": "steam"},
+    "steam/terraria": {"exe": r"C:\Program Files (x86)\Steam\Steam.exe",
+                       "args": ["-applaunch", "105600"], "proc": "steam"},
+    "steam/tmodloader": {"exe": r"C:\Program Files (x86)\Steam\Steam.exe",
+                         "args": ["-applaunch", "1281930"], "proc": "steam"},
     "desktop": {"exe": r"C:\Program Files (x86)\Steam\Steam.exe",
                 "args": ["-bigpicture"], "proc": "steam"},
 }
+# Steam deliberately NOT in KILL: Stop game releases the GPU flag but
+# leaves Steam running so downloads/updates are not interrupted.
 KILL = ["Dolphin", "Cemu", "azahar", "VirtualBoxVM",
         "qemu-system-x86_64", "emulator"]
 

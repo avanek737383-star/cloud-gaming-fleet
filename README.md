@@ -53,6 +53,14 @@ and are copied to `Y:\CloudGaming\` on the PC.
 
 ## Version
 
+1.0.29 — Dec 17, 2026. Dynamic phone resolution: stream sized to
+actual Safari viewport aspect (1178 wide), arrange guard resizes
+Android display (adb wm size + density) to virtual-display aspect,
+contain/no-crop (status bar visible, bottom-row touch fixed),
+percent finishing sweep (no 19% -> BOOM), Gyro/Awake/X right-aligned
+with in-stream one-shot gyro permission button, hub PWA standalone
+manifest + Add to Home Screen hint for true fullscreen.
+
 1.0.28 — Dec 17, 2026. 100% fullscreen Android benchmark: only X +
 Awake over Android. SHARE/STOP header hidden, video/canvas cover-fit
 (no letterbox, touch mapping cover-aware), sensitivity 0.7, emulator

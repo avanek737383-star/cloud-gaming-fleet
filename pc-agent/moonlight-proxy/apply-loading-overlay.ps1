@@ -60,20 +60,25 @@ if ($code -notmatch 'fleet-android-drag') {
     Write-Host "fleet android drag patch already present"
 }
 
-# Android cover-fit touch mapping (Dec 17, 2026): overlay CSS makes
-# video/canvas object-fit:cover (100% fullscreen, no letterbox), so
-# _computeMediaRect must use max scale (cover) not min (contain) when
-# fleet-android-drag is set, or taps/swipes map offset from the crop.
+# Android touch mapping (Dec 17, 2026): stream is now sized to the
+# viewport aspect and CSS is object-fit:contain (no crop), so
+# _computeMediaRect must use min scale (contain). The earlier
+# cover patch (max scale) offset bottom-row taps (Play Store
+# Search/buttons dead) once the crop hid the status bar. Replace
+# any cover patch with contain; marker fleet-contain-media-rect.
 $sv = Join-Path $frontend "js\ui\StreamView.js"
 $code = Get-Content $sv -Raw
-if ($code -notmatch 'fleet-cover-media-rect') {
-    $anchor = "        const scale = Math.min(r.width / iw, r.height / ih);"
-    $patch = "        const scale = (function(){ try { return localStorage.getItem('fleet-android-drag') === '1' ? Math.max(r.width / iw, r.height / ih) : Math.min(r.width / iw, r.height / ih); } catch (e) { return Math.min(r.width / iw, r.height / ih); } })(); // fleet-cover-media-rect"
-    if (-not $code.Contains($anchor)) { throw "StreamView media-rect anchor not found; cover patch NOT applied" }
-    $code = $code.Replace($anchor, $patch)
-    Copy-Item $sv "$sv.bak-fleet-cover" -Force
+if ($code -notmatch 'fleet-contain-media-rect') {
+    $coverLine = "        const scale = (function(){ try { return localStorage.getItem('fleet-android-drag') === '1' ? Math.max(r.width / iw, r.height / ih) : Math.min(r.width / iw, r.height / ih); } catch (e) { return Math.min(r.width / iw, r.height / ih); } })(); // fleet-cover-media-rect"
+    $containLine = "        const scale = Math.min(r.width / iw, r.height / ih); // fleet-contain-media-rect"
+    if ($code.Contains($coverLine)) {
+        $code = $code.Replace($coverLine, $containLine)
+    } elseif ($code.Contains("        const scale = Math.min(r.width / iw, r.height / ih);")) {
+        $code = $code.Replace("        const scale = Math.min(r.width / iw, r.height / ih);", $containLine)
+    } else { throw "StreamView media-rect anchor not found; contain patch NOT applied" }
+    Copy-Item $sv "$sv.bak-fleet-contain" -Force
     Set-Content $sv $code -NoNewline -Encoding UTF8
-    Write-Host "fleet cover media-rect patch applied"
+    Write-Host "fleet contain media-rect patch applied"
 } else {
-    Write-Host "fleet cover media-rect patch already present"
+    Write-Host "fleet contain media-rect patch already present"
 }

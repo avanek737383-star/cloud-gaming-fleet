@@ -6,6 +6,15 @@
 <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f4f4fa">
 <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0b0b14">
 <title>🎮 Cloud Gaming</title>
+<!-- PWA fullscreen (Andrew Dec 17, 2026): Add to Home Screen launches
+     standalone without Safari URL/bottom bars. iOS Safari in-browser
+     cannot force true fullscreen; standalone is the honest route. -->
+<link rel="manifest" href="manifest.json">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Cloud Gaming">
+<link rel="apple-touch-icon" href="icon.svg">
 <style>
   /* Automatic light/dark: follows the phone's appearance setting. */
   :root {
@@ -79,6 +88,7 @@
   <button class="ghost" id="calibrate" hidden>Calibrate gyro</button>
   <button class="ghost" id="stop">⏹ Stop game</button>
 </div>
+<div id="install-hint" class="sub" hidden>Tip: Share → Add to Home Screen launches Cloud Gaming fullscreen, no Safari bars.</div>
 <div id="cards"></div>
 <div id="toast"></div>
 <script>
@@ -154,7 +164,9 @@ async function launch(system, game) {
   const baseUrl = streamUrl || catalog.pc.stream_url;
   const fleetUrl = baseUrl + (baseUrl.includes("#") ? "&" : "#") +
     "fleet=" + encodeURIComponent(system);
-  const streamTab = window.open(fleetUrl, "_blank");
+  const standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone;
+  const streamTab = standalone ? null : window.open(fleetUrl, "_blank");
+  if (standalone) { location.href = fleetUrl; return; }
   toast("Launching — stream opening ▶");
   try {
     const r = await (await fetch(catalog.pc.agent_url + "/launch", {
@@ -207,6 +219,8 @@ $("calibrate").onclick = () => {
   if (gyroWs && lastMotion) { gyroWs.send(JSON.stringify({...lastMotion, calibrate: true}));
     toast("Gyro calibrated — hold still a second"); }
 };
+if (!matchMedia("(display-mode: standalone)").matches && !navigator.standalone &&
+    /iPhone|iPad/.test(navigator.userAgent)) $("install-hint").hidden = false;
 load();
 </script>
 </body>

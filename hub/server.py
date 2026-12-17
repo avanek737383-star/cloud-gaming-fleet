@@ -31,6 +31,20 @@ class Handler(BaseHTTPRequestHandler):
         if self.path in ("/", "/index.html"):
             self._send(open(os.path.join(ROOT, "index.html"), encoding="utf-8").read(),
                        "text/html; charset=utf-8")
+        elif self.path == "/manifest.json":
+            self._send(json.dumps({
+                "name": "Cloud Gaming", "short_name": "Cloud Gaming",
+                "start_url": "/", "scope": "/", "display": "standalone",
+                "orientation": "any", "background_color": "#0b0b14",
+                "theme_color": "#0b0b14",
+                "icons": [{"src": "icon.svg", "sizes": "any",
+                           "type": "image/svg+xml", "purpose": "any"}]}),
+                "application/manifest+json")
+        elif self.path == "/icon.svg":
+            self._send('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">'
+                       '<rect width="512" height="512" rx="96" fill="#141424"/>'
+                       '<text x="256" y="340" font-size="280" text-anchor="middle">\U0001F3AE</text></svg>',
+                       "image/svg+xml")
         elif self.path == "/catalog.json":
             self._send(open(os.path.join(ROOT, "catalog.json"), encoding="utf-8").read(),
                        "application/json")

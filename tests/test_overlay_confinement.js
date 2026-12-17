@@ -48,7 +48,14 @@ const androidSettings = m.fleetSettingsFor("android", {});
 assert.strictEqual(androidSettings.touch_screen, true);
 assert.strictEqual(androidSettings.stream_resolution, "custom");
 assert.strictEqual(androidSettings.stream_custom_width, 1178);
-assert.strictEqual(androidSettings.stream_custom_height, 2556);
+// Dynamic size: default stub viewport 390x700 -> 1178x2114 (even),
+ // matching Safari viewport aspect, no cover-crop.
+assert.strictEqual(androidSettings.stream_custom_height, 2114);
+const dyn = m.dynamicSize(390, 844);
+assert.deepStrictEqual(dyn, { width: 1178, height: 2550 });
+assert.deepStrictEqual(m.dynamicSize(844, 390), { height: 1178, width: 2550 });
+const vpSettings = m.fleetSettingsFor("android", {}, { width: 390, height: 700 });
+assert.strictEqual(vpSettings.stream_custom_height, 2114);
 assert.strictEqual(androidSettings.others_off, true);
 assert.strictEqual(androidSettings.touch_pad_mode, "never");
 assert.strictEqual(androidSettings.touch_sensitivity, 0.7);
@@ -75,6 +82,19 @@ assert.strictEqual(m.phaseTarget("ready", 100, 95, true), 100);
 assert.strictEqual(m.paceStep(0, 95, 150), 1);
 assert.strictEqual(m.paceStep(0, 95, 0), 0);
 assert.strictEqual(m.paceStep(90, 85, 10000), 90);
-assert.strictEqual(m.paceStep(50, 100, 0), 100);
+// Finishing sweep: bounded steps, never 19 -> BOOM 100.
+assert.strictEqual(m.paceStep(19, 100, 50), 23);
+assert.ok(m.paceStep(19, 100, 10000) <= 24);
+let sweep = 19, ticks = 0;
+while (sweep < 100 && ticks < 100) { sweep = m.paceStep(sweep, 100, 50); ticks++; }
+assert.strictEqual(sweep, 100);
+assert.ok(ticks >= 15 && ticks <= 30, "sweep ticks " + ticks);
+// Contain media rect: aspect-matched stream fills viewport exactly;
+// bottom-row tap maps inside (Play Store Search regression).
+const el = { videoWidth: 1178, videoHeight: 2114,
+  getBoundingClientRect: () => ({ left: 0, top: 0, width: 390, height: 700 }) };
+const mr = m.mediaRectOf(el);
+assert.ok(Math.abs(mr.width - 390) < 1 && Math.abs(mr.height - 700) < 1);
+assert.strictEqual(m.pointInPhone(195, 650, mr, { x: 0, y: 0, w: 1, h: 1 }), true);
 console.log("percent pacing ok");
 process.exit(0);

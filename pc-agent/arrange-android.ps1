@@ -269,6 +269,33 @@ function Center-Phone($emu, $windows) {
         WorkW = $wa.Width; WorkH = $wa.Height; Focused = ($fg -eq $emu.Hwnd) }
 }
 
+$script:lastWmAspect = 0
+function Sync-AndroidSize($bounds) {
+    # Dynamic phone resolution (Andrew Dec 17, 2026): AVD native
+    # 1440x3120 aspect never matches the Safari-viewport-shaped
+    # virtual display, so the emulator letterboxed inside its
+    # window and wallpaper strips showed at the edges. Resize the
+    # Android display itself (adb wm size) to the capture aspect:
+    # width 1178 portrait, density scaled to keep UI size. Only
+    # when aspect changes >2% (topology/rotation), never per loop.
+    if (-not $bounds -or $bounds.Width -le 0) { return }
+    $aspect = $bounds.Width / $bounds.Height
+    if ($script:lastWmAspect -gt 0 -and
+        [math]::Abs($aspect - $script:lastWmAspect) / $script:lastWmAspect -lt 0.02) { return }
+    function Even($n) { return [int]([math]::Round($n / 2) * 2) }
+    if ($bounds.Height -ge $bounds.Width) {
+        $w = 1178; $h = Even (1178 / $aspect)
+    } else {
+        $h = 1178; $w = Even (1178 * $aspect)
+    }
+    $density = [int](560 * $w / 1440)
+    if ($density -lt 200) { $density = 200 }
+    $out = Invoke-Adb "-s emulator-5554 shell wm size ${w}x${h}" 8000
+    $out2 = Invoke-Adb "-s emulator-5554 shell wm density $density" 8000
+    $script:lastWmAspect = $aspect
+    Log "android display resized wm size ${w}x${h} density $density for capture $($bounds.Width)x$($bounds.Height) ($out $out2)"
+}
+
 function Invoke-Adb($arguments, $timeoutMs = 5000) {
     if (-not (Test-Path $adb)) { return '' }
     $psi = New-Object Diagnostics.ProcessStartInfo
@@ -352,6 +379,7 @@ while ((Get-Date) -lt $deadline) {
                         }
                         $needsFill = $false
                         if ($topo.Portrait) {
+                            Sync-AndroidSize $topo.Portrait.Bounds
                             $pwa = $topo.Portrait.Bounds
                             $cx = $emu.L + $emu.W / 2; $cy = $emu.T + $emu.H / 2
                             if ($cx -lt $pwa.X -or $cx -gt $pwa.X + $pwa.Width -or

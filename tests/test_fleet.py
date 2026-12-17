@@ -471,8 +471,12 @@ def test_android_portrait_direct_touch():
         encoding="utf-8").read()
     assert "fleetSettingsFor" in overlay
     assert "touch_screen = true" in overlay  # direct touch, no cursor
-    assert "stream_custom_width = 1178" in overlay
-    assert "stream_custom_height = 2556" in overlay  # portrait VD
+    assert "dynamicSize" in overlay  # viewport-aspect stream size
+    assert "stream_custom_width = dyn.width" in overlay
+    assert "object-fit:contain" in overlay  # no crop, status bar visible
+    assert "right:10px" in overlay  # Gyro/Awake/X right-aligned
+    assert "fleet-gyro-granted" in overlay  # in-stream gyro button
+    assert "requestPermission" in overlay
     assert "others_off = true" in overlay
     assert 'touch_pad_mode = "never"' in overlay
     assert ".shortcuts-slide{display:none!important}" in overlay
@@ -483,6 +487,7 @@ def test_android_portrait_direct_touch():
                    encoding="utf-8").read()
     assert "Get-Topology" in arrange and "needsFill" in arrange
     assert "portrait fill oversize" in arrange
+    assert "Sync-AndroidSize" in arrange and "wm size" in arrange
     assert "minimizedOnce" in arrange  # clutter minimized, log once
 
 
@@ -503,3 +508,12 @@ def test_vd_ready_when_installed_and_android_drag():
         encoding="utf-8").read()
     assert 'localStorage.setItem("fleet-android-drag", "1")' in overlay
     assert "showFleetControls" in overlay
+
+
+def test_hub_pwa_standalone():
+    hub = open(os.path.join(ROOT, "hub/index.html"), encoding="utf-8").read()
+    assert 'rel="manifest"' in hub
+    assert "apple-mobile-web-app-capable" in hub
+    assert "Add to Home Screen" in hub
+    server = open(os.path.join(ROOT, "hub/server.py"), encoding="utf-8").read()
+    assert '"/manifest.json"' in server and '"standalone"' in server

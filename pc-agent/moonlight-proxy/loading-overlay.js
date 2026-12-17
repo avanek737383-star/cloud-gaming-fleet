@@ -15,15 +15,33 @@
   // touch-pad, fullscreen on start. Other systems restore Auto +
   // mouse. Hub passes &fleet=<system> in the hash; a direct resume
   // is caught by the readiness poll (preset + one reload).
-  function fleetSettingsFor(system, existing) {
+  // Dynamic phone resolution (Andrew Dec 17, 2026): Safari chrome
+  // eats height, so viewport aspect != full-screen 1178x2556; a
+  // full-screen-shaped stream cover-cropped the Android status bar
+  // under the URL bar and offset touch. Size the stream to the
+  // ACTUAL viewport aspect (width 1178 portrait) so the whole
+  // Android screen, status bar included, fits with no crop. The
+  // arrange guard matches the emulator display (adb wm size) to
+  // the virtual-display aspect, so no wallpaper strips either.
+  function dynamicSize(vw, vh) {
+    vw = vw || 390; vh = vh || 700;
+    function even(n) { return Math.max(2, Math.round(n / 2) * 2); }
+    if (vh >= vw) return { width: 1178,
+      height: Math.min(2800, Math.max(1200, even(1178 * vh / vw))) };
+    return { height: 1178,
+      width: Math.min(2800, Math.max(1200, even(1178 * vw / vh))) };
+  }
+  function fleetSettingsFor(system, existing, viewport) {
     var cur = existing || {};
     var next = {};
     for (var k in cur) next[k] = cur[k];
     if (system === "android") {
       next.touch_screen = true;
       next.stream_resolution = "custom";
-      next.stream_custom_width = 1178;
-      next.stream_custom_height = 2556;
+      var dyn = dynamicSize(viewport && viewport.width,
+                            viewport && viewport.height);
+      next.stream_custom_width = dyn.width;
+      next.stream_custom_height = dyn.height;
       next.others_off = true;
       next.touch_pad_mode = "never";
       next.touch_sensitivity = 0.7;
@@ -55,7 +73,8 @@
     try {
       var raw = localStorage.getItem("mw-streaming-settings");
       var cur = raw ? JSON.parse(raw) : {};
-      var next = fleetSettingsFor(system, cur);
+      var next = fleetSettingsFor(system, cur,
+        { width: window.innerWidth, height: window.innerHeight });
       if (!next) return false;
       localStorage.setItem("mw-streaming-settings", JSON.stringify(next));
       return true;
@@ -84,14 +103,15 @@
     var hideStyle = document.createElement("style");
     hideStyle.textContent = ".shortcuts-slide{display:none!important}" +
       (fleetSystem === "android" ?
-        // Benchmark (Andrew Dec 17): only X + Awake over 100% fullscreen
-        // Android. Hide SHARE/STOP header, video/canvas cover viewport
-        // (no letterbox/pillarbox); _computeMediaRect patched cover-aware
-        // in apply-loading-overlay.ps1 so touch mapping matches crop.
+        // Benchmark (Andrew Dec 17): only Gyro/Awake/X over fullscreen
+        // Android. Hide SHARE/STOP header; video contain (stream is
+        // sized to viewport aspect, so contain = edge-to-edge with
+        // NO crop -- cover hid the status bar and broke bottom-row
+        // touch mapping, Dec 17 live test).
         ".stream-header{display:none!important}" +
         ".stream-overlay{background:#000!important}" +
         ".stream-canvas-area{position:absolute!important;inset:0!important}" +
-        ".stream-video,.stream-canvas{width:100%!important;height:100%!important;object-fit:cover!important}" : "");
+        ".stream-video,.stream-canvas{width:100%!important;height:100%!important;object-fit:contain!important}" : "");
     (document.head || document.documentElement).appendChild(hideStyle);
   } catch (e) {}
   var EXPECTED_RESOURCES = 200;      // ~187 JS modules + CSS/locales/icons
@@ -157,8 +177,16 @@
     // per-render step would jump): +1% per 150ms spreads 0->95 over
     // ~14s minimum instead of jumping then hanging. Never backward;
     // completion jumps straight to 100.
-    if (target >= 100) return 100;
     if (display >= target) return display;
+    // Finishing sweep (Andrew Dec 17: 19% -> BOOM video): even when
+    // every phase completes instantly (resume), percent sweeps to
+    // 100 in bounded steps (~+4 per 50ms tick, ~1s from 19) and
+    // the curtain lifts only at 100, after the first frame.
+    if (target >= 100) {
+      var sweep = Math.min(5, Math.max(1,
+        Math.floor((elapsedMs || 50) / 12.5)));
+      return Math.min(100, display + sweep);
+    }
     var rise = Math.max(0, Math.floor((elapsedMs || 0) / 150));
     return Math.min(target, display + rise);
   }
@@ -256,16 +284,26 @@
     pct = Math.max(pct, Math.min(95, Math.max(byCount, byBytes)));
     render();
   }
+  var finishing = false;
   function finish() {
-    if (done || !overlay) return;
-    done = true;
-    pct = 100;
-    displayPct = 100;
-    label.textContent = "Loading stream… 100%";
-    bar.style.width = "100%";
-    overlay.style.opacity = "0";
-    setTimeout(function () { overlay.remove(); }, 350);
-    showFleetControls();
+    if (done || finishing || !overlay) return;
+    finishing = true;
+    var last = Date.now();
+    var sweepTimer = setInterval(function () {
+      var now = Date.now();
+      displayPct = paceStep(displayPct, 100, now - last);
+      last = now;
+      label.textContent = "Connecting video\u2026 " + displayPct + "%";
+      bar.style.width = displayPct + "%";
+      if (displayPct >= 100) {
+        clearInterval(sweepTimer);
+        done = true;
+        label.textContent = "Connecting video\u2026 100%";
+        overlay.style.opacity = "0";
+        setTimeout(function () { overlay.remove(); }, 350);
+        showFleetControls();
+      }
+    }, 50);
   }
   // X / Awake controls (Andrew Dec 17, 2026: lost when stream page
   // opens fullscreen). Small persistent pill top-left, safe-area
@@ -277,8 +315,9 @@
     fleetControlsShown = true;
     var wrap = document.createElement("div");
     wrap.id = "fleet-controls";
+    // Right-aligned (Andrew Dec 17): Gyro (when present), Awake, X.
     wrap.style.cssText = "position:fixed;z-index:99998;display:flex;gap:8px;" +
-      "top:calc(env(safe-area-inset-top,0px) + 10px);left:10px";
+      "top:calc(env(safe-area-inset-top,0px) + 10px);right:10px";
     function mkBtn(text, label) {
       var b = document.createElement("button");
       b.textContent = text; b.setAttribute("aria-label", label);
@@ -311,7 +350,62 @@
         }).catch(function () { awakeBtn.textContent = "Awake n/a"; });
       } else awakeBtn.textContent = "Awake n/a";
     };
-    wrap.appendChild(xBtn); wrap.appendChild(awakeBtn);
+    // In-stream gyro (Andrew Dec 17): one-shot Gyro button left of
+    // Awake, shown every stream open until motion permission is
+    // granted; tap requests permission, grant starts the bridge
+    // (devicemotion -> agent /gyro -> emulator accelerometer, so
+    // rotating the phone rotates Android) and the button vanishes.
+    // Permission state re-checked each open via localStorage flag;
+    // if granted before, bridge starts silently with no button.
+    var gyroBtn = mkBtn("Gyro", "Enable gyro / auto-rotation");
+    var gyroWs = null, gyroLast = 0;
+    function startGyro() {
+      if (gyroWs) return;
+      try {
+        gyroWs = new WebSocket(
+          "wss://freehpgamer.taile72a68.ts.net:8491/gyro");
+      } catch (e) { return; }
+      gyroWs.onclose = function () { gyroWs = null; };
+      window.addEventListener("devicemotion", function (e) {
+        var now = performance.now();
+        if (now - gyroLast < 16) return;
+        gyroLast = now;
+        var a = e.accelerationIncludingGravity || {};
+        var r = e.rotationRate || {};
+        if (gyroWs && gyroWs.readyState === 1) gyroWs.send(JSON.stringify({
+          ax: a.x || 0, ay: a.y || 0, az: a.z || 0,
+          gx: r.beta || 0, gy: r.gamma || 0, gz: r.alpha || 0,
+          angle: (screen.orientation && screen.orientation.angle) || 0 }));
+      });
+    }
+    var gyroGranted = false;
+    try { gyroGranted =
+      localStorage.getItem("fleet-gyro-granted") === "1"; } catch (e) {}
+    if (gyroGranted) {
+      startGyro();
+    } else {
+      gyroBtn.onclick = function () {
+        var req = (typeof DeviceOrientationEvent !== "undefined" &&
+                   DeviceOrientationEvent.requestPermission) ||
+                  (typeof DeviceMotionEvent !== "undefined" &&
+                   DeviceMotionEvent.requestPermission);
+        if (!req) {
+          try { localStorage.setItem("fleet-gyro-granted", "1"); }
+          catch (e) {}
+          startGyro(); gyroBtn.remove(); return;
+        }
+        req.call(window.DeviceOrientationEvent ||
+                 window.DeviceMotionEvent).then(function (res) {
+          if (res === "granted") {
+            try { localStorage.setItem("fleet-gyro-granted", "1"); }
+            catch (e) {}
+            startGyro(); gyroBtn.remove();
+          } else gyroBtn.textContent = "Gyro denied";
+        }).catch(function () { gyroBtn.textContent = "Gyro n/a"; });
+      };
+      wrap.appendChild(gyroBtn);
+    }
+    wrap.appendChild(awakeBtn); wrap.appendChild(xBtn);
     document.body.appendChild(wrap);
   }
   // Pairing refusal surfacing (Dec 17, 2026): Andrew's Android launch
@@ -489,7 +583,8 @@
                        mediaRectOf: mediaRectOf,
                        refusalText: refusalText,
                        fleetSettingsFor: fleetSettingsFor,
-                       phaseTarget: phaseTarget, paceStep: paceStep };
+                       phaseTarget: phaseTarget, paceStep: paceStep,
+                       dynamicSize: dynamicSize };
   }
   function streamEl() {
     return document.querySelector("video") ||
@@ -586,5 +681,20 @@
       showAnyway();
     }
   }, 260000);
+  // Rotation/resize (Andrew Dec 17): if the viewport aspect flips
+  // (phone rotated), re-preset the dynamic size and reload once so
+  // the virtual display re-attaches at the new aspect; arrange
+  // guard then re-fills + re-sizes Android to match.
+  var lastAspect = (window.innerWidth || 390) / (window.innerHeight || 700), resizeTimer = null;
+  if (window.addEventListener) window.addEventListener("resize", function () {
+    if (fleetSystem !== "android") return;
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(function () {
+      var aspect = window.innerWidth / window.innerHeight;
+      if (Math.abs(aspect - lastAspect) / lastAspect > 0.25 &&
+          applyFleetSettings("android")) location.reload();
+      lastAspect = aspect;
+    }, 600);
+  });
   // watcher stays: confinement state follows the live session.
 })();

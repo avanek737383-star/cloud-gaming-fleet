@@ -245,3 +245,29 @@ def test_hub_cards_responsive_grid():
     assert "@media (min-width: 1400px)" in html
     assert "#cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }" in html
     assert "max-width: 1680px" in html  # no ultra-wide stretch / overflow
+
+
+def test_android_center_readiness_gate():
+    # Dec 16, 2026: stream opened on the full desktop (HP Support
+    # Assistant + netsim console + small black emulator). Launch
+    # must center/focus the phone, hide clutter, and hold the
+    # loading overlay until boot_completed verifies.
+    arrange = open(os.path.join(ROOT, "pc-agent", "arrange-android.ps1"),
+                   encoding="utf-8").read()
+    assert "Android Emulator" in arrange
+    assert "HP Support Assistant" in arrange and "netsim" in arrange
+    assert "SetForegroundWindow" in arrange and "WorkingArea" in arrange
+    assert "sys.boot_completed" in arrange and "init.svc.bootanim" in arrange
+    assert "Superseded" in arrange  # newer launch wins, no focus fight
+    assert "240" in arrange  # bounded, clear timeout error
+    launcher = open(os.path.join(ROOT, "pc-agent", "launcher.ps1"),
+                    encoding="utf-8").read()
+    assert "arrange-android.ps1" in launcher
+    agent_src = open(os.path.join(ROOT, "pc-agent", "agent.py"),
+                     encoding="utf-8").read()
+    assert "def readiness():" in agent_src and '"/readiness"' in agent_src
+    assert "min(int(data.get" in agent_src  # percent capped <100
+    overlay = open(os.path.join(ROOT, "pc-agent", "moonlight-proxy",
+                                "loading-overlay.js"), encoding="utf-8").read()
+    assert "/readiness" in overlay and "Show stream anyway" in overlay
+    assert "maybeFinish" in overlay and "gateError" in overlay

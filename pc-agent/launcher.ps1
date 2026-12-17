@@ -16,3 +16,16 @@ if ($argString) {
 } else {
     Start-Process -FilePath $req.exe -WorkingDirectory (Split-Path $req.exe)
 }
+
+# Android: center/focus the phone, hide clutter, and drive the
+# readiness gate (boot_completed) for the loading overlay. Detached
+# + bounded so this launcher exits immediately and a newer launch
+# tap is never ignored; the arrange script self-exits if superseded.
+if ($req.system -eq 'android') {
+    $arrange = Join-Path $PSScriptRoot 'arrange-android.ps1'
+    if (Test-Path $arrange) {
+        Start-Process powershell.exe -WindowStyle Hidden -ArgumentList @(
+            '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $arrange,
+            '-LaunchAt', $req.at)
+    }
+}

@@ -6,11 +6,68 @@
   var EXPECTED_RESOURCES = 200;      // ~187 JS modules + CSS/locales/icons
   var EXPECTED_BYTES = 1200000;      // gzipped first-load ballpark
   var seen = 0, bytes = 0, pct = 0, done = false, overlay = null, label = null, bar = null;
+  // Readiness gate (Dec 16, 2026): for an Android launch the overlay
+  // stays up — hiding desktop/boot clutter — until the PC agent
+  // reports boot_completed + window centered/focused + clutter
+  // hidden. Percent comes from real milestones, capped <100 until
+  // ready; a stall shows a clear error with a show-anyway button.
+  var gate = null, gatePct = 0, gateStage = "", gateError = null,
+      gateCheckedAt = 0, streamReady = false;
+  var STAGE_TEXT = {
+    launching: "Starting Android", starting: "Starting Android",
+    "emulator-running": "Emulator running", "window-found": "Phone window open",
+    "clutter-hidden": "Clearing the desktop", "centered-focused": "Centering the phone",
+    "adb-connected": "Android booting", "boot-completed": "Almost ready"
+  };
 
   function render() {
     if (!overlay || done) return;
+    if (gateError) {
+      label.textContent = gateError;
+      bar.style.width = Math.min(gatePct, 95) + "%";
+      return;
+    }
+    if (gate && streamReady) {
+      var shown = Math.max(pct, Math.min(gatePct, 95));
+      label.textContent = (STAGE_TEXT[gateStage] || "Loading Android") +
+        "… " + shown + "%";
+      bar.style.width = shown + "%";
+      return;
+    }
     label.textContent = "Loading stream… " + pct + "%";
     bar.style.width = pct + "%";
+  }
+  function pollGate() {
+    gateCheckedAt = Date.now();
+    fetch("https://freehpgamer.taile72a68.ts.net:8491/readiness",
+          { cache: "no-store" })
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        var age = Date.now() / 1000 - (d.at || 0);
+        if (d.system === "android" && age < 360) {
+          gate = d;
+          gatePct = Math.max(gatePct, Math.min(d.percent || 0, 95));
+          gateStage = d.stage || "";
+          if (d.ready) { gate = null; maybeFinish(); }
+          else if (d.error) { gateError = d.error; showAnyway(); }
+        } else { gate = null; maybeFinish(); }
+        render();
+      })
+      .catch(function () { /* agent unreachable: stream-only gate */ });
+  }
+  function showAnyway() {
+    if (!overlay || overlay.querySelector("#fleet-anyway")) return;
+    var btn = document.createElement("button");
+    btn.id = "fleet-anyway";
+    btn.textContent = "Show stream anyway";
+    btn.style.cssText = "padding:10px 18px;border-radius:999px;border:0;" +
+      "background:#7c3aed;color:#fff;font-size:15px;font-weight:600";
+    btn.onclick = function () { gate = null; gateError = null; finish(); };
+    overlay.appendChild(btn);
+    render();
+  }
+  function maybeFinish() {
+    if (streamReady && !gate && !gateError) finish();
   }
   function bump() {
     if (done) return;
@@ -60,7 +117,8 @@
     overlay.appendChild(track);
     document.body.appendChild(overlay);
     render();
-    if (ready()) finish();
+    pollGate();
+    if (ready()) { streamReady = true; maybeFinish(); }
   }
 
 
@@ -103,13 +161,25 @@
   }
   var watcher = setInterval(function () {
     build();
-    if (ready()) { clearInterval(watcher); finish(); }
+    if (ready()) streamReady = true;
+    if (Date.now() - gateCheckedAt > 1000) pollGate();
+    maybeFinish();
+    render();
+    if (done) clearInterval(watcher);
   }, 150);
   // Honest timeout: never sit at a fake percent forever.
   setTimeout(function () {
-    if (!done && label) {
+    if (!done && label && !gate) {
       label.textContent = "Still loading (" + pct + "%) — if this sticks, reload or check FREEHPGAMER.";
     }
   }, 30000);
+  // Gate timeout: clear error, never a silent hang or fake 100%.
+  setTimeout(function () {
+    if (!done && gate && !gateError) {
+      gateError = "Android is taking longer than 4 minutes to boot. " +
+        "Check FREEHPGAMER, or show the stream anyway.";
+      showAnyway();
+    }
+  }, 260000);
   setTimeout(function () { clearInterval(watcher); }, 120000);
 })();

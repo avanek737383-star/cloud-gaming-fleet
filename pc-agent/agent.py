@@ -32,6 +32,7 @@ PORT = 8491
 DSU_PORT = 26760
 GPU_FLAG = r"C:\AI\gpu-busy.flag"
 REQUEST = os.path.join(ROOT, "launch-request.json")
+READINESS = os.path.join(ROOT, "readiness.json")
 STATE = {"running": None, "since": None, "gyro_clients": 0, "gyro_packets": 0}
 
 LAUNCH = {
@@ -179,6 +180,30 @@ def stream_url():
         return CATALOG["pc"]["stream_url"]
 
 
+def readiness():
+    """Launch readiness milestones for the loading-overlay gate.
+
+    arrange-android.ps1 writes readiness.json (boot_completed +
+    centered/focused + clutter hidden); percent is capped below
+    100 until ready so the overlay never vanishes early. Idle /
+    non-Android / stale state reports ready so desktop streaming
+    is never blocked by an old launch.
+    """
+    try:
+        data = json.load(open(READINESS, encoding="utf-8"))
+    except Exception:
+        return {"ok": True, "ready": True, "percent": 100, "stage": "idle"}
+    if data.get("system") != "android" or data.get("ready"):
+        data.setdefault("percent", 100)
+        return {"ok": True, **data}
+    age = time.time() - float(data.get("at") or 0)
+    if age > 360:  # stale failed launch must not block the desktop
+        return {"ok": True, "ready": True, "percent": 100,
+                "stage": "stale", "error": data.get("error")}
+    data["percent"] = min(int(data.get("percent") or 0), 95)
+    return {"ok": True, **data}
+
+
 def status():
     games = []
     for system in CATALOG["systems"]:
@@ -194,6 +219,7 @@ def status():
             "gpu_flag": os.path.exists(GPU_FLAG),
             "gyro_clients": STATE["gyro_clients"], "gyro_packets": STATE["gyro_packets"],
             "steam_games": steam_games(), "stream_url": stream_url(),
+            "readiness": readiness(),
             "moonlightweb": proc_running("MoonlightWeb"),
             "sunshine": proc_running("sunshine"),
             "games": games}
@@ -218,9 +244,19 @@ def launch(system_id, game_id):
     if not os.path.exists(spec["exe"]):
         return {"ok": False, "error": f"launcher exe missing: {spec['exe']}"}
     args = [a.format(path=path) for a in spec["args"]]
+    launch_at = time.time()
+    try:
+        with open(READINESS, "w", encoding="utf-8") as fh:
+            json.dump({"system": system_id, "game": game_id,
+                       "stage": "launching" if system_id == "android" else "ready",
+                       "percent": 5 if system_id == "android" else 100,
+                       "ready": system_id != "android",
+                       "error": None, "at": launch_at}, fh)
+    except OSError:
+        pass
     with open(REQUEST, "w", encoding="utf-8") as fh:
         json.dump({"exe": spec["exe"], "args": args, "system": system_id,
-                   "game": game_id, "at": time.time()}, fh)
+                   "game": game_id, "at": launch_at}, fh)
     os.makedirs(r"C:\AI", exist_ok=True)
     with open(GPU_FLAG, "w") as fh:  # Folding@home watchdog yields the GPU
         fh.write("cloud-gaming\n")
@@ -247,6 +283,12 @@ def stop():
         pass
     STATE["running"] = None
     STATE["since"] = None
+    try:
+        with open(READINESS, "w", encoding="utf-8") as fh:
+            json.dump({"system": None, "stage": "idle", "percent": 100,
+                       "ready": True, "error": None, "at": time.time()}, fh)
+    except OSError:
+        pass
     return {"ok": True, "killed": killed}
 
 
@@ -387,6 +429,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/status":
             self._json(status())
+        elif self.path == "/readiness":
+            self._json(readiness())
         elif self.path == "/gyro" and self.headers.get("Upgrade", "").lower() == "websocket":
             self._gyro_ws()
         else:

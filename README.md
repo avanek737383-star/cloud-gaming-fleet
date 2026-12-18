@@ -52,6 +52,14 @@ and are copied to `Y:\CloudGaming\` on the PC.
 
 ## Version
 
+1.0.40 — Dec 17, 2026. Hub blank-white regression from the fleet
+cache-buster: the Service Launcher appends ?_fresh=<ts> to every
+service URL, but the hub server matched exact paths only, so
+/?_fresh=... returned an empty 404 (white page under Awake/X, zero
+requests reaching the PC — beacon/access logs proved the stream was
+never requested). Hub now routes on the parsed path, ignoring query
+strings for /, /catalog.json, /health, manifest and icon.
+
 1.0.39 — Dec 17, 2026. iPhone white page in the Service Launcher
 iframe: MoonlightWeb's shell sends X-Frame-Options: DENY and CSP
 frame-ancestors 'none', and the stream navigates inside the

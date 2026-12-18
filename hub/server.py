@@ -8,6 +8,7 @@ launch/stop, and the gyro WebSocket; video is MoonlightWeb on the PC.
 import json
 import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlparse
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PORT = 8130
@@ -28,10 +29,14 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
-        if self.path in ("/", "/index.html"):
+        # Ignore query strings: the Service Launcher cache-busts every
+        # service open with ?_fresh=<ts> (Dec 17, 2026), and exact-path
+        # matching 404'd the hub to a blank white page on Andrew's iPhone.
+        path = urlparse(self.path).path
+        if path in ("/", "/index.html"):
             self._send(open(os.path.join(ROOT, "index.html"), encoding="utf-8").read(),
                        "text/html; charset=utf-8")
-        elif self.path == "/manifest.json":
+        elif path == "/manifest.json":
             self._send(json.dumps({
                 "name": "Cloud Gaming", "short_name": "Cloud Gaming",
                 "start_url": "/", "scope": "/", "display": "standalone",
@@ -40,15 +45,15 @@ class Handler(BaseHTTPRequestHandler):
                 "icons": [{"src": "icon.svg", "sizes": "any",
                            "type": "image/svg+xml", "purpose": "any"}]}),
                 "application/manifest+json")
-        elif self.path == "/icon.svg":
+        elif path == "/icon.svg":
             self._send('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">'
                        '<rect width="512" height="512" rx="96" fill="#141424"/>'
                        '<text x="256" y="340" font-size="280" text-anchor="middle">\U0001F3AE</text></svg>',
                        "image/svg+xml")
-        elif self.path == "/catalog.json":
+        elif path == "/catalog.json":
             self._send(open(os.path.join(ROOT, "catalog.json"), encoding="utf-8").read(),
                        "application/json")
-        elif self.path == "/health":
+        elif path == "/health":
             catalog = json.load(open(os.path.join(ROOT, "catalog.json"), encoding="utf-8"))
             self._send(json.dumps({"ok": True, "version": catalog["version"],
                                    "systems": len(catalog["systems"])}), "application/json")

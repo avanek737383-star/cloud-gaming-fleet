@@ -608,3 +608,11 @@ def test_stream_framing_allowed_in_launcher_iframe():
                encoding="utf-8").read()
     assert '"_fresh=" + Date.now()' in hub
     assert "freshBase" in hub
+
+
+def test_hub_ignores_fresh_query_string():
+    # Dec 17, 2026: launcher cache-bust ?_fresh=<ts> 404'd the hub
+    # (exact-path match) -> blank white page, no PC request at all.
+    src = open(os.path.join(ROOT, "hub", "server.py"), encoding="utf-8").read()
+    assert "path = urlparse(self.path).path" in src
+    assert "self.path ==" not in src and "self.path in" not in src

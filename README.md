@@ -52,6 +52,11 @@ and are copied to `Y:\CloudGaming\` on the PC.
 
 ## Version
 
+1.0.41 — Dec 17, 2026. Hub title bumped up level with the Service
+Launcher Awake/X pills (Andrew, like Speed Check): the push-down
+is gone, the h1 is width-capped clear of the pills and wraps
+beside them on phones.
+
 1.0.40 — Dec 17, 2026. Hub blank-white regression from the fleet
 cache-buster: the Service Launcher appends ?_fresh=<ts> to every
 service URL, but the hub server matched exact paths only, so

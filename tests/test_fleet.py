@@ -567,7 +567,9 @@ def test_white_frame_curtain_and_wake_v134():
     assert "SC_MONITORPOWER" in wake
     assert "monitor-timeout-ac $mins" in wake  # restore, session-scoped
     hub = open(os.path.join(ROOT, "hub", "index.html"), encoding="utf-8").read()
-    assert "calc(76px + env(safe-area-inset-top))" in hub
+    # v1.0.41: title level with Awake/X, no push-down.
+    assert "76px" not in hub
+    assert "max-width: min(46vw, 340px)" in hub
 
 
 def test_autopair_backoff_sticky_no_mint_storm_v138():

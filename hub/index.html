@@ -159,7 +159,16 @@ async function launch(system, game) {
   // settings synchronously (Android: portrait custom size + direct
   // touch; games: Auto + mouse) before the app reads them.
   const baseUrl = streamUrl || catalog.pc.stream_url;
-  const fleetUrl = baseUrl + (baseUrl.includes("#") ? "&" : "#") +
+  // Cache-bust (Dec 17, 2026 iPhone white page): Safari held a cached
+  // shell + its old X-Frame-Options: DENY / frame-ancestors 'none'
+  // headers, so the framed stream never even reached the PC. A fresh
+  // ?_fresh= query before the hash forces a new shell fetch (with the
+  // proxy's framing headers) on every tap.
+  const hashIdx = baseUrl.indexOf("#");
+  const preHash = hashIdx >= 0 ? baseUrl.slice(0, hashIdx) : baseUrl;
+  const freshBase = preHash + (preHash.includes("?") ? "&" : "?") +
+    "_fresh=" + Date.now() + (hashIdx >= 0 ? baseUrl.slice(hashIdx) : "");
+  const fleetUrl = freshBase + (freshBase.includes("#") ? "&" : "#") +
     "fleet=" + encodeURIComponent(system);
   const standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone;
   const streamTab = standalone ? null : window.open(fleetUrl, "_blank");

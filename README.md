@@ -52,6 +52,16 @@ and are copied to `Y:\CloudGaming\` on the PC.
 
 ## Version
 
+1.0.39 — Dec 17, 2026. iPhone white page in the Service Launcher
+iframe: MoonlightWeb's shell sends X-Frame-Options: DENY and CSP
+frame-ancestors 'none', and the stream navigates inside the
+launcher iframe, so Safari refused to render it (white page under
+the Awake/X pills, no request or diag beacon reaching the PC).
+Caddy now drops X-Frame-Options and widens only frame-ancestors to
+the launcher (:8462) and hub (:8490) origins, other CSP directives
+untouched; the hub also cache-busts the stream URL (?_fresh=) so
+Safari drops the cached shell + DENY headers.
+
 1.0.38 — Dec 17, 2026. Pairing mint storm fix: the overlay's
 150 ms watcher restarted autopair during its own retry backoff
 (and after exhaustion), minting ~7x/sec into the agent's 429 and

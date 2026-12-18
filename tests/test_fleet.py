@@ -584,3 +584,27 @@ def test_autopair_backoff_sticky_no_mint_storm_v138():
     agent_src = open(os.path.join(ROOT, "pc-agent/agent.py"),
                      encoding="utf-8").read()
     assert "len(_AUTOPAIR_TIMES) >= 12" in agent_src
+
+
+def test_stream_framing_allowed_in_launcher_iframe():
+    # Dec 17, 2026 iPhone white page: MoonlightWeb shell sends
+    # X-Frame-Options: DENY + CSP frame-ancestors 'none'; the stream
+    # navigates inside the Service Launcher iframe, so Safari refused
+    # to render it (white under Awake/X, nothing reached the PC).
+    caddy = open(os.path.join(
+        ROOT, "pc-agent/moonlight-proxy/Caddyfile"),
+        encoding="utf-8").read()
+    assert "header_down -X-Frame-Options" in caddy
+    assert "frame-ancestors 'self' " \
+        "https://nucwol3-ssd.taile72a68.ts.net:8462 " \
+        "https://nucwol3-ssd.taile72a68.ts.net:8490" in caddy
+    # Only frame-ancestors is widened: the replace targets the exact
+    # upstream 'none' directive, no wholesale CSP override.
+    assert 'header_down Content-Security-Policy ' \
+        '"frame-ancestors \'none\'"' in caddy
+    # Hub cache-busts the shell URL so Safari drops the cached
+    # shell + DENY headers.
+    hub = open(os.path.join(ROOT, "hub", "index.html"),
+               encoding="utf-8").read()
+    assert '"_fresh=" + Date.now()' in hub
+    assert "freshBase" in hub

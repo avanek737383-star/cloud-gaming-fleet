@@ -105,6 +105,15 @@
 			}
 			header_up Host {hostport}
 			header_up -X-MW-Admin-Key
+			# Framing (Dec 17, 2026 iPhone white page): MoonlightWeb sends
+			# X-Frame-Options: DENY + CSP frame-ancestors 'none', but the
+			# stream navigates inside the Service Launcher iframe (Awake/X
+			# pills visible over a white page) -- Safari refuses to render
+			# the framed shell at all, so no request/beacon ever fired.
+			# Drop XFO and widen only frame-ancestors to the launcher/hub
+			# origins; every other CSP directive passes through untouched.
+			header_down -X-Frame-Options
+			header_down Content-Security-Policy "frame-ancestors 'none'" "frame-ancestors 'self' https://nucwol3-ssd.taile72a68.ts.net:8462 https://nucwol3-ssd.taile72a68.ts.net:8490"
 		}
 	}
 }

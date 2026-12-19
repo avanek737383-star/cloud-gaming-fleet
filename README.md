@@ -13,7 +13,10 @@ and are copied to `Y:\CloudGaming\` on the PC.
   gyro toggle. Registered in the Service Launcher as "Cloud Gaming".
 - **PC agent** (`pc-agent/agent.py`, FREEHPGAMER, localhost :8491,
   Tailscale Serve :8491) — status, launch/stop, and the gyro bridge.
-  Runs at startup as SYSTEM via the `CloudGamingAgent` scheduled task.
+  Runs as SYSTEM via the `CloudGamingAgent` scheduled task (boot + logon triggers,
+  15-minute IgnoreNew watchdog, StartWhenAvailable — see
+  `pc-agent/install-agent-task.ps1`). The agent is a persistent doorway;
+  Android/GPU sessions stay on-demand.
   Launches go through the `CloudGamingLaunch` task so games land in the
   interactive desktop session MoonlightWeb captures. Launching sets
   `C:\AI\gpu-busy.flag` so Folding@home yields the GPU; stopping clears it.

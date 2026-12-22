@@ -618,3 +618,26 @@ def test_hub_ignores_fresh_query_string():
     src = open(os.path.join(ROOT, "hub", "server.py"), encoding="utf-8").read()
     assert "path = urlparse(self.path).path" in src
     assert "self.path ==" not in src and "self.path in" not in src
+
+
+def test_reload_loop_guard_persistent_v1043():
+    # Dec 22, 2026: overlay reload-looped ~1x/sec (hash stripped,
+    # sessionStorage guard keyed by changing readiness timestamp),
+    # minting 12 pairing PINs in 22 s until rate-limited. Launch
+    # state must persist in localStorage + hash, preset reloads
+    # cap at 2, autopair backoff/mint-interval survive reloads,
+    # and exhaustion shows a truthful Retry instead of looping.
+    overlay = open(os.path.join(
+        ROOT, "pc-agent/moonlight-proxy/loading-overlay.js"),
+        encoding="utf-8").read()
+    assert "fleet-preset-state" in overlay
+    assert "fleet-autopair-state" in overlay
+    assert "fleet-last-system" in overlay
+    assert "PRESET_CAP = 2" in overlay
+    assert "presetReloadPending" in overlay
+    assert "MINT_MIN_INTERVAL_MS" in overlay
+    assert "reloadWithFleet" in overlay
+    assert "tap Retry" in overlay
+    # The broken guard is gone.
+    assert "fleet-preset-\" + d.system" not in overlay
+    assert "sessionStorage." not in overlay

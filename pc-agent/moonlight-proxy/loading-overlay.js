@@ -85,12 +85,69 @@
       return true;
     } catch (e) { return false; }
   }
+  // Persistent launch state (Dec 22, 2026 reload loop): MoonlightWeb
+  // strips the #fleet=<system> hash after the first autopair reload,
+  // and sessionStorage does not reliably persist in Andrew's framed
+  // phone context, so every reload looked like a fresh direct-resume:
+  // preset -> reload -> hash gone -> preset -> reload, minting a
+  // pairing PIN each cycle until the agent rate-limited. Launch
+  // state therefore lives in localStorage AND the URL hash, with a
+  // hard cap on preset reloads per launch.
+  function storeGet(key) {
+    try { var v = localStorage.getItem(key);
+          return v ? JSON.parse(v) : null; } catch (e) { return null; }
+  }
+  function storeSet(key, val) {
+    try { localStorage.setItem(key, JSON.stringify(val)); } catch (e) {}
+  }
+  function storeDel(key) {
+    try { localStorage.removeItem(key); } catch (e) {}
+  }
+  var PRESET_CAP = 2, PRESET_WINDOW_MS = 10 * 60 * 1000;
+  var presetReloadPending = false;
+  function presetCount(system, now) {
+    var st = storeGet("fleet-preset-state");
+    if (!st || st.system !== system ||
+        now - (st.at || 0) > PRESET_WINDOW_MS) return 0;
+    return st.count || 0;
+  }
+  // Pure decision (unit-tested): given persisted preset state and
+  // whether settings actually changed, reload / cap / no-op.
+  function presetDecision(state, system, settingsChanged, now) {
+    if (!settingsChanged) return "none";  // already matches: no reload
+    var count = (!state || state.system !== system ||
+                 now - (state.at || 0) > PRESET_WINDOW_MS)
+                ? 0 : (state.count || 0);
+    return count >= PRESET_CAP ? "cap" : "reload";
+  }
+  function reloadWithFleet(system, presetN) {
+    presetReloadPending = true;
+    storeSet("fleet-last-system", { system: system, at: Date.now() });
+    try {
+      var hash = "#fleet=" + system +
+        (presetN ? "&preset=" + presetN : "");
+      history.replaceState(null, "", location.pathname +
+                           location.search + hash);
+    } catch (e) {}
+    location.reload();
+  }
   var fleetSystem = null;
   try {
     var fm = /[#&]fleet=([a-z-]+)/.exec(location.hash || "");
     if (fm) fleetSystem = fm[1];
   } catch (e) {}
-  if (fleetSystem) applyFleetSettings(fleetSystem);
+  if (!fleetSystem) {
+    // Hash stripped by the app: restore the launch system if fresh.
+    var lastSys = storeGet("fleet-last-system");
+    if (lastSys && lastSys.system &&
+        Date.now() - (lastSys.at || 0) < 15 * 60 * 1000)
+      fleetSystem = lastSys.system;
+  }
+  if (fleetSystem) {
+    storeSet("fleet-last-system",
+             { system: fleetSystem, at: Date.now() });
+    applyFleetSettings(fleetSystem);
+  }
   // Android drag mode (Dec 17, 2026): MoonlightWeb touch_screen
   // converts one-finger swipes to mouse-WHEEL scroll (Windows
   // design) -- emulator got hypersensitive vertical wheel, dead
@@ -231,16 +288,29 @@
         confineSystem = (d.system && CONFINED[d.system]) ? d.system : null;
         if (d.system && d.system !== fleetSystem) {
           // Direct resume (no hub hash): settings were read at page
-          // load, so preset for the live system and reload once.
-          var reloadKey = "fleet-preset-" + d.system + "-" + (d.at || 0);
-          var already = false;
-          try { already = !!sessionStorage.getItem(reloadKey); } catch (e) {}
-          if (!already && applyFleetSettings(d.system)) {
-            try { sessionStorage.setItem(reloadKey, "1"); } catch (e) {}
-            location.reload();
+          // load, so preset for the live system and reload -- capped.
+          // The old guard keyed sessionStorage by the readiness
+          // timestamp, which changes every poll, so it never guarded
+          // anything (Dec 22, 2026 loop). Count persists in
+          // localStorage; hash carries fleet+preset across reload.
+          var changed = applyFleetSettings(d.system);
+          var decision = presetDecision(
+            storeGet("fleet-preset-state"), d.system, changed,
+            Date.now());
+          if (decision === "reload") {
+            var n = presetCount(d.system, Date.now()) + 1;
+            storeSet("fleet-preset-state",
+                     { system: d.system, count: n, at: Date.now() });
+            reloadWithFleet(d.system, n);
             return;
           }
           fleetSystem = d.system;
+          storeSet("fleet-last-system",
+                   { system: d.system, at: Date.now() });
+          if (decision === "cap" && !gateError) {
+            gateError = "Pairing didn\u2019t stick \u2014 tap Retry.";
+            showRetryPairing();
+          }
         }
         phoneRect = (d.system === "android" && d.rect) ? d.rect : null;
         if (d.system && !d.ready && age < 360) {
@@ -452,11 +522,49 @@
   // must not restart autopair during the retry wait or after
   // exhaustion -- that bypass minted ~7x/sec, tripped the agent's
   // 429, and flickered the curtain label (Dec 17, 2026 Mac MK8).
+  // Dec 22, 2026: backoff also PERSISTS in localStorage, because the
+  // reload loop reset page memory every cycle and minted 12 PINs in
+  // 22 s. Attempts/nextAt/lastMint survive reloads; a minimum mint
+  // interval is recorded BEFORE minting so a mid-mint reload cannot
+  // re-mint. retry_after is honored across loads via nextAt.
   var autopairNextAt = 0, autopairExhausted = false;
+  var MINT_MIN_INTERVAL_MS = 20000;
+  (function restoreAutopair() {
+    var st = storeGet("fleet-autopair-state");
+    if (st && Date.now() - (st.at || 0) < PRESET_WINDOW_MS) {
+      autopairAttempts = st.attempts || 0;
+      autopairNextAt = st.nextAt || 0;
+      autopairExhausted = !!st.exhausted;
+    }
+  })();
+  function persistAutopair(lastMintAt) {
+    var prev = storeGet("fleet-autopair-state") || {};
+    storeSet("fleet-autopair-state", {
+      attempts: autopairAttempts, nextAt: autopairNextAt,
+      exhausted: autopairExhausted,
+      lastMintAt: lastMintAt || prev.lastMintAt || 0,
+      at: Date.now() });
+  }
   function autopair() {
-    if (autopairStarted || authOk || autopairExhausted) return;
+    if (autopairStarted || authOk) return;
+    if (presetReloadPending) return;  // never mint mid-preset-reload
+    if (autopairExhausted) {
+      if (!gateError) {
+        gateError = "Pairing didn\u2019t stick \u2014 tap Retry.";
+        showRetryPairing(); render();
+      }
+      return;
+    }
     if (Date.now() < autopairNextAt) return;
+    var prevMint = (storeGet("fleet-autopair-state") || {}).lastMintAt || 0;
+    if (prevMint && Date.now() - prevMint < MINT_MIN_INTERVAL_MS) {
+      autopairNextAt = prevMint + MINT_MIN_INTERVAL_MS;
+      persistAutopair();
+      setTimeout(autopair, autopairNextAt - Date.now());
+      return;
+    }
     autopairStarted = true;
+    persistAutopair(Date.now());  // claim the mint slot pre-fetch
     pairingPhase = true; render();
     var identity = null, cryptoMod = null, stage = "identity";
     import("/js/util/pairingCrypto.js")
@@ -520,7 +628,9 @@
         if (!st || (!st.authenticated && !st.is_localhost))
           throw new Error("autopair not authenticated after validate");
         authOk = true; authChecked = true;
-        location.reload();
+        storeDel("fleet-autopair-state");
+        storeDel("fleet-preset-state");
+        reloadWithFleet(fleetSystem || "android");
       })
       .catch(function (err) {
         // Never lift the curtain onto the PIN page (Andrew: no PIN
@@ -538,13 +648,15 @@
           if (err && err.retryAfter)
             wait = Math.max(wait, (err.retryAfter + 1) * 1000);
           autopairNextAt = Date.now() + wait;
+          persistAutopair();
           gateError = "Pairing this device (" + why +
             ") — retrying in " + Math.ceil(wait / 1000) + "s…";
           render();
           setTimeout(autopair, wait);
         } else {
           autopairExhausted = true;
-          gateError = "Pairing this device is taking a while (" +
+          persistAutopair();
+          gateError = "Pairing didn\u2019t stick (" +
             why + ") — check FREEHPGAMER is awake, then retry.";
           showRetryPairing();
           render();
@@ -560,7 +672,10 @@
       "background:#7c3aed;color:#fff;font-size:15px;font-weight:600";
     btn.onclick = function () {
       autopairAttempts = 0; autopairExhausted = false;
-      autopairNextAt = 0; gateError = null; btn.remove(); autopair();
+      autopairNextAt = 0; gateError = null; btn.remove();
+      storeDel("fleet-autopair-state");
+      storeDel("fleet-preset-state");
+      reloadWithFleet(fleetSystem || "android");
     };
     overlay.appendChild(btn);
   }
@@ -658,6 +773,7 @@
     overlay.appendChild(track);
     document.body.appendChild(overlay);
     render();
+    if (gateError) showRetryPairing();
     pollGate();
     if (ready()) { streamReady = true; maybeFinish(); }
   }
@@ -695,6 +811,7 @@
                        refusalText: refusalText,
                        fleetSettingsFor: fleetSettingsFor,
                        phaseTarget: phaseTarget, paceStep: paceStep,
+                       presetDecision: presetDecision,
                        dynamicSize: dynamicSize };
   }
   function streamEl() {
@@ -830,7 +947,7 @@
     resizeTimer = setTimeout(function () {
       var aspect = window.innerWidth / window.innerHeight;
       if (Math.abs(aspect - lastAspect) / lastAspect > 0.25 &&
-          applyFleetSettings("android")) location.reload();
+          applyFleetSettings("android")) reloadWithFleet("android");
       lastAspect = aspect;
     }, 600);
   });

@@ -97,4 +97,21 @@ const mr = m.mediaRectOf(el);
 assert.ok(Math.abs(mr.width - 390) < 1 && Math.abs(mr.height - 700) < 1);
 assert.strictEqual(m.pointInPhone(195, 650, mr, { x: 0, y: 0, w: 1, h: 1 }), true);
 console.log("percent pacing ok");
+
+// Preset-reload cap (Dec 22, 2026 reload loop): settings already
+// matching never reloads; two persisted preset reloads per launch
+// max, then cap (truthful error) instead of an infinite loop.
+const now = 1000000000;
+assert.strictEqual(m.presetDecision(null, "android", false, now), "none");
+assert.strictEqual(m.presetDecision(null, "android", true, now), "reload");
+assert.strictEqual(m.presetDecision(
+  { system: "android", count: 1, at: now }, "android", true, now), "reload");
+assert.strictEqual(m.presetDecision(
+  { system: "android", count: 2, at: now }, "android", true, now), "cap");
+assert.strictEqual(m.presetDecision(
+  { system: "android", count: 9, at: now - 11 * 60 * 1000 },
+  "android", true, now), "reload");  // stale window resets
+assert.strictEqual(m.presetDecision(
+  { system: "cemu", count: 9, at: now }, "android", true, now), "reload");
+console.log("preset reload cap ok");
 process.exit(0);

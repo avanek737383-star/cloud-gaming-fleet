@@ -641,3 +641,39 @@ def test_reload_loop_guard_persistent_v1043():
     # The broken guard is gone.
     assert "fleet-preset-\" + d.system" not in overlay
     assert "sessionStorage." not in overlay
+
+
+def test_same_site_stream_and_static_sync_v1044():
+    # Dec 22, 2026 5:21 PM retest: cycle repeated identically.
+    # Two stacked causes: (1) apply script updated Program Files
+    # but Caddy serves the synced static copy (Dec 17 overlay), so
+    # v1.0.43 never reached the phone; (2) framed cross-host,
+    # Safari dropped the SameSite=Strict mw_session cookie, so
+    # validate succeeded server-side but status never stuck.
+    # Fix: stream under the hub/launcher host (NUC serve :8502 ->
+    # PC Caddy tailnet bind), apply script syncs static+gz with
+    # hash verification, server-side 10 s mint floor, URL-carried
+    # preset cap, overlay version in the diag beacon.
+    agent_src = open(os.path.join(ROOT, "pc-agent", "agent.py"),
+                     encoding="utf-8").read()
+    assert 'STREAM_BASE = "https://nucwol3-ssd.taile72a68.ts.net:8502"' in agent_src
+    assert "now - _AUTOPAIR_TIMES[-1] < 10" in agent_src
+    catalog = json.load(open(os.path.join(ROOT, "catalog.json"),
+                             encoding="utf-8"))
+    assert catalog["pc"]["stream_url"].startswith(
+        "https://nucwol3-ssd.taile72a68.ts.net:8502/#go=")
+    caddy = open(os.path.join(
+        ROOT, "pc-agent/moonlight-proxy/Caddyfile"),
+        encoding="utf-8").read()
+    assert "bind 127.0.0.1 100.64.20.50" in caddy
+    apply = open(os.path.join(
+        ROOT, "pc-agent/moonlight-proxy/apply-loading-overlay.ps1"),
+        encoding="utf-8").read()
+    assert "static\\js" in apply and "fleet-loading.js.gz" in apply
+    assert "hash mismatch" in apply
+    overlay = open(os.path.join(
+        ROOT, "pc-agent/moonlight-proxy/loading-overlay.js"),
+        encoding="utf-8").read()
+    assert 'OVERLAY_VERSION = "1.0.44"' in overlay
+    assert "ver: OVERLAY_VERSION" in overlay
+    assert "urlPresetCount >= PRESET_CAP" in overlay

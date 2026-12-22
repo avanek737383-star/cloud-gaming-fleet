@@ -26,6 +26,28 @@ if ($html -match 'fleet-loading\.js') {
 Set-Content $index $html -NoNewline -Encoding UTF8
 Write-Host "fleet-loading overlay applied (v=$hash)"
 
+# Caddy serves /js/* from the synced static copy, NOT Program Files
+# (Dec 22, 2026 split-brain: shell tag carried the new hash but
+# Caddy served the Dec 17 overlay, so the v1.0.43 fix never reached
+# Andrew's phone and the reload loop repeated identically). Sync
+# the static copy + its pre-gzipped twin here, and fail loudly if
+# the served file does not hash-match the source.
+$staticJs = Join-Path $PSScriptRoot "static\js"
+if (Test-Path $staticJs) {
+    Copy-Item $src (Join-Path $staticJs "fleet-loading.js") -Force
+    Add-Type -AssemblyName System.IO.Compression
+    $gzPath = Join-Path $staticJs "fleet-loading.js.gz"
+    $inS = [System.IO.File]::OpenRead($src)
+    $outS = [System.IO.File]::Create($gzPath)
+    $gzip = New-Object System.IO.Compression.GZipStream($outS, [System.IO.Compression.CompressionLevel]::Optimal)
+    $inS.CopyTo($gzip)
+    $gzip.Dispose(); $outS.Dispose(); $inS.Dispose()
+    $servedHash = (Get-FileHash (Join-Path $staticJs "fleet-loading.js") -Algorithm SHA256).Hash
+    $srcHash = (Get-FileHash $src -Algorithm SHA256).Hash
+    if ($servedHash -ne $srcHash) { throw "static fleet-loading.js hash mismatch after sync" }
+    Write-Host "fleet-loading static copy synced (v=$hash)"
+}
+
 # Android real-drag patch (Dec 17, 2026 live test): MoonlightWeb
 # touch_screen turns one-finger swipes into mouse-wheel scroll --
 # right for Windows, wrong for the Android emulator (hypersensitive

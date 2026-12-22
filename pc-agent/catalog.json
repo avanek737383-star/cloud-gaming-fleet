@@ -2,7 +2,7 @@
  "pc": {
   "agent_url": "https://freehpgamer.taile72a68.ts.net:8491",
   "name": "FREEHPGAMER",
-  "stream_url": "https://freehpgamer.taile72a68.ts.net:8490/#go=c0cXDKWDU2"
+  "stream_url": "https://nucwol3-ssd.taile72a68.ts.net:8502/#go=c0cXDKWDU2"
  },
  "systems": [
   {
@@ -185,5 +185,5 @@
    "status": "ready"
   }
  ],
- "version": "1.0.43"
+ "version": "1.0.44"
 }

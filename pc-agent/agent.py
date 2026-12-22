@@ -145,7 +145,14 @@ def steam_games():
     return sorted(games, key=lambda g: g["name"].lower())
 
 
-STREAM_BASE = "https://freehpgamer.taile72a68.ts.net:8490"
+# Same-host stream origin (Dec 22, 2026): the hub/launcher live on
+# nucwol3-ssd, so the stream is served under that same host (NUC
+# Tailscale Serve :8502 -> FREEHPGAMER Caddy :8492). Framed
+# cross-host, Safari dropped MoonlightWeb's SameSite=Strict
+# mw_session cookie: validate succeeded server-side every cycle
+# but status stayed unauthenticated and the overlay reload-looped
+# minting PINs. Same host = same-site = cookie + storage stick.
+STREAM_BASE = "https://nucwol3-ssd.taile72a68.ts.net:8502"
 MW_LOCAL = "https://127.0.0.1"  # MoonlightWeb direct: localhost = local privilege, no session/PIN
 _MW_TLS = ssl._create_unverified_context()  # MoonlightWeb self-signed cert on loopback
 _stream_cache = {"url": None, "at": 0.0}
@@ -223,6 +230,14 @@ def autopair_pin():
     now = time.time()
     with _AUTOPAIR_LOCK:
         _AUTOPAIR_TIMES[:] = [t for t in _AUTOPAIR_TIMES if now - t < 60]
+        # Server-side floor (Dec 22, 2026): even a stale cached
+        # overlay with zero working storage cannot mint-storm --
+        # one mint per 10 s globally, retry_after tells it to wait.
+        if _AUTOPAIR_TIMES and now - _AUTOPAIR_TIMES[-1] < 10:
+            retry = max(1, int(11 - (now - _AUTOPAIR_TIMES[-1])))
+            _autopair_log("rate-limited retry_after=%ds" % retry)
+            return {"ok": False, "error": "rate limited",
+                    "retry_after": retry}, 429
         if len(_AUTOPAIR_TIMES) >= 12:  # legit multi-device/reload headroom; overlay backoff is the real guard
             retry = max(1, int(61 - (now - _AUTOPAIR_TIMES[0])))
             _autopair_log("rate-limited retry_after=%ds" % retry)

@@ -26,7 +26,10 @@
 # stream is still tailnet-only; admin keys are stripped and admin
 # writes stay localhost-only below.
 :8492 {
-	bind 127.0.0.1
+	# Loopback (Tailscale Serve on this PC) + tailnet IP so the NUC
+	# can proxy the stream under the hub/launcher host (same-site
+	# cookie/storage in the launcher iframe, Dec 22, 2026).
+	bind 127.0.0.1 100.64.20.50
 	encode gzip
 	# Access log (Dec 17, 2026 white page): Andrew's iPhone loaded
 	# the shell but no stream session started; without this log
@@ -113,7 +116,7 @@
 			# Drop XFO and widen only frame-ancestors to the launcher/hub
 			# origins; every other CSP directive passes through untouched.
 			header_down -X-Frame-Options
-			header_down Content-Security-Policy "frame-ancestors 'none'" "frame-ancestors 'self' https://nucwol3-ssd.taile72a68.ts.net:8462 https://nucwol3-ssd.taile72a68.ts.net:8490"
+			header_down Content-Security-Policy "frame-ancestors 'none'" "frame-ancestors 'self' https://nucwol3-ssd.taile72a68.ts.net:8462 https://nucwol3-ssd.taile72a68.ts.net:8490 https://nucwol3-ssd.taile72a68.ts.net:8502"
 		}
 	}
 }

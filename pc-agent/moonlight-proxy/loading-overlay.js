@@ -8,6 +8,7 @@
   // autopair loops hammered mint. One overlay per page, period.
   if (window.__fleetLoadingOverlay) return;
   window.__fleetLoadingOverlay = true;
+  var OVERLAY_VERSION = "1.0.44";
 
   // Android portrait + direct touch (Andrew live test Dec 17, 2026):
   // MoonlightWeb's device size is forced landscape, so the virtual
@@ -46,7 +47,14 @@
       var dyn = dynamicSize(viewport && viewport.width,
                             viewport && viewport.height);
       next.stream_custom_width = dyn.width;
-      next.stream_custom_height = dyn.height;
+      // Hysteresis: Safari chrome show/hide nudges innerHeight a
+      // few px between loads; treating that as a settings change
+      // fed the preset-reload loop. Keep the stored height when
+      // the new one is within 32 px.
+      next.stream_custom_height =
+        (cur.stream_custom_height &&
+         Math.abs(cur.stream_custom_height - dyn.height) <= 32)
+        ? cur.stream_custom_height : dyn.height;
       next.others_off = true;
       next.touch_pad_mode = "never";
       next.touch_sensitivity = 0.7;
@@ -131,10 +139,12 @@
     } catch (e) {}
     location.reload();
   }
-  var fleetSystem = null;
+  var fleetSystem = null, urlPresetCount = 0;
   try {
     var fm = /[#&]fleet=([a-z-]+)/.exec(location.hash || "");
     if (fm) fleetSystem = fm[1];
+    var pm = /[#&]preset=(\d+)/.exec(location.hash || "");
+    if (pm) urlPresetCount = parseInt(pm[1], 10) || 0;
   } catch (e) {}
   if (!fleetSystem) {
     // Hash stripped by the app: restore the launch system if fresh.
@@ -297,8 +307,13 @@
           var decision = presetDecision(
             storeGet("fleet-preset-state"), d.system, changed,
             Date.now());
+          // URL-carried count is the zero-storage hard cap: if the
+          // hash already says preset=2, never reload again even if
+          // localStorage is unavailable/not persisting.
+          if (urlPresetCount >= PRESET_CAP) decision = "cap";
           if (decision === "reload") {
-            var n = presetCount(d.system, Date.now()) + 1;
+            var n = Math.max(presetCount(d.system, Date.now()),
+                             urlPresetCount) + 1;
             storeSet("fleet-preset-state",
                      { system: d.system, count: n, at: Date.now() });
             reloadWithFleet(d.system, n);
@@ -896,7 +911,7 @@
       var v = document.querySelector("video");
       fetch("/fleet/diag", { method: "POST", cache: "no-store",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ev: ev, system: fleetSystem,
+        body: JSON.stringify({ ev: ev, ver: OVERLAY_VERSION, system: fleetSystem,
           authOk: authOk, done: done, streamReady: streamReady,
           mwBooted: !!window.mwBooted,
           videoW: v ? v.videoWidth : 0, videoH: v ? v.videoHeight : 0,

@@ -55,6 +55,15 @@ and are copied to `Y:\CloudGaming\` on the PC.
 
 ## Version
 
+1.0.45 — Dec 24, 2026. Android pairing mint 429: a successful
+mint/validate deleted the persisted autopair state (including
+lastMintAt) before reloading, so an unauthenticated reload re-minted
+~2 s later and tripped the agent's one-mint-per-10 s floor, under a
+frozen "retrying in 10s…" label that really waited ~20 s. Success and
+manual Retry now preserve lastMintAt, the retry wait is the max of
+backoff, server retry_after, and the remaining 20 s client mint
+interval, and the countdown ticks truthfully to the next attempt.
+
 1.0.41 — Dec 17, 2026. Hub title bumped up level with the Service
 Launcher Awake/X pills (Andrew, like Speed Check): the push-down
 is gone, the h1 is width-capped clear of the pills and wraps

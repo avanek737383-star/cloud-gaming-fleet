@@ -674,6 +674,24 @@ def test_same_site_stream_and_static_sync_v1044():
     overlay = open(os.path.join(
         ROOT, "pc-agent/moonlight-proxy/loading-overlay.js"),
         encoding="utf-8").read()
-    assert 'OVERLAY_VERSION = "1.0.44"' in overlay
+    assert 'OVERLAY_VERSION = "1.0.45"' in overlay
     assert "ver: OVERLAY_VERSION" in overlay
     assert "urlPresetCount >= PRESET_CAP" in overlay
+
+
+def test_mint_429_preserve_last_mint_v1045():
+    # Dec 24, 2026: mint succeeded 16:46:32, second mint 16:46:34
+    # hit the 10 s server floor. Success deleted fleet-autopair-state
+    # (incl. lastMintAt) before reload; an unauthenticated reload had
+    # no mint-interval memory. Countdown also froze at retry_after+1
+    # while the client interval silently added ~10 s.
+    overlay = open(os.path.join(
+        ROOT, "pc-agent/moonlight-proxy/loading-overlay.js"),
+        encoding="utf-8").read()
+    assert 'storeDel("fleet-autopair-state")' not in overlay
+    assert "preserve lastMintAt" in overlay
+    assert "lastMint + MINT_MIN_INTERVAL_MS - Date.now()" in overlay
+    assert "autopairRetryUntil" in overlay
+    assert "autopairRetryUntil - now" in overlay
+    assert open(os.path.join(ROOT, "VERSION"),
+                encoding="utf-8").read().strip() == "1.0.45"

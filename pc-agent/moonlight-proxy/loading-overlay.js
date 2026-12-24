@@ -8,7 +8,7 @@
   // autopair loops hammered mint. One overlay per page, period.
   if (window.__fleetLoadingOverlay) return;
   window.__fleetLoadingOverlay = true;
-  var OVERLAY_VERSION = "1.0.44";
+  var OVERLAY_VERSION = "1.0.45";
 
   // Android portrait + direct touch (Andrew live test Dec 17, 2026):
   // MoonlightWeb's device size is forced landscape, so the virtual
@@ -196,6 +196,10 @@
   // ready; a stall shows a clear error with a show-anyway button.
   var gate = null, gatePct = 0, gateStage = "", gateError = null,
       gateCheckedAt = 0, streamReady = false;
+  // Truthful pairing countdown (Dec 24, 2026): render() ticks every
+  // 150 ms, so a retry label can count down to the real next attempt
+  // instead of freezing at its initial "retrying in 10s…" value.
+  var autopairRetryWhy = null, autopairRetryUntil = 0;
   // Race fix (Dec 16, 2026 live failure): the overlay finished
   // before the first /readiness fetch returned, because gate was
   // still null (= "no gate") while the fetch was in flight — hard
@@ -279,7 +283,11 @@
                           lastPaceAt ? now - lastPaceAt : 150);
     lastPaceAt = now;
     if (gateError) {
-      label.textContent = gateError;
+      label.textContent = autopairRetryWhy && autopairRetryUntil > now
+        ? "Pairing this device (" + autopairRetryWhy +
+          ") — retrying in " +
+          Math.ceil((autopairRetryUntil - now) / 1000) + "s…"
+        : gateError;
       bar.style.width = displayPct + "%";
       return;
     }
@@ -575,10 +583,17 @@
     if (prevMint && Date.now() - prevMint < MINT_MIN_INTERVAL_MS) {
       autopairNextAt = prevMint + MINT_MIN_INTERVAL_MS;
       persistAutopair();
+      autopairRetryWhy = "mint cooldown";
+      autopairRetryUntil = autopairNextAt;
+      gateError = "Pairing this device (mint cooldown) — retrying in " +
+        Math.ceil((autopairNextAt - Date.now()) / 1000) + "s…";
+      pairingPhase = true; render();
       setTimeout(autopair, autopairNextAt - Date.now());
       return;
     }
     autopairStarted = true;
+    autopairRetryWhy = null; autopairRetryUntil = 0;
+    if (gateError && /retrying in/.test(gateError)) gateError = null;
     persistAutopair(Date.now());  // claim the mint slot pre-fetch
     pairingPhase = true; render();
     var identity = null, cryptoMod = null, stage = "identity";
@@ -643,7 +658,16 @@
         if (!st || (!st.authenticated && !st.is_localhost))
           throw new Error("autopair not authenticated after validate");
         authOk = true; authChecked = true;
-        storeDel("fleet-autopair-state");
+        // Dec 24, 2026: do NOT delete lastMintAt here. If this
+        // reload lands unauthenticated (cookie did not stick), a
+        // wiped state re-mints ~2 s after the successful mint and
+        // trips the agent's one-per-10s floor (429). Reset the
+        // attempt/backoff fields but preserve the mint timestamp
+        // so the 20 s client interval still guards the reload.
+        autopairAttempts = 0; autopairNextAt = 0;
+        autopairExhausted = false;
+        autopairRetryWhy = null; autopairRetryUntil = 0;
+        persistAutopair();
         storeDel("fleet-preset-state");
         reloadWithFleet(fleetSystem || "android");
       })
@@ -662,14 +686,27 @@
             1000 * Math.pow(2, autopairAttempts));
           if (err && err.retryAfter)
             wait = Math.max(wait, (err.retryAfter + 1) * 1000);
+          // The next attempt must also clear the client's own
+          // 20 s mint interval; otherwise autopair() silently
+          // re-arms for the remainder under a stale countdown
+          // (Dec 24, 2026: "retrying in 10s…" that really waited
+          // ~20 s). Wait the max of all three clocks.
+          var lastMint = (storeGet("fleet-autopair-state") || {})
+            .lastMintAt || 0;
+          if (lastMint)
+            wait = Math.max(wait,
+              lastMint + MINT_MIN_INTERVAL_MS - Date.now());
           autopairNextAt = Date.now() + wait;
           persistAutopair();
+          autopairRetryWhy = why;
+          autopairRetryUntil = autopairNextAt;
           gateError = "Pairing this device (" + why +
             ") — retrying in " + Math.ceil(wait / 1000) + "s…";
           render();
           setTimeout(autopair, wait);
         } else {
           autopairExhausted = true;
+          autopairRetryWhy = null; autopairRetryUntil = 0;
           persistAutopair();
           gateError = "Pairing didn\u2019t stick (" +
             why + ") — check FREEHPGAMER is awake, then retry.";
@@ -688,7 +725,8 @@
     btn.onclick = function () {
       autopairAttempts = 0; autopairExhausted = false;
       autopairNextAt = 0; gateError = null; btn.remove();
-      storeDel("fleet-autopair-state");
+      autopairRetryWhy = null; autopairRetryUntil = 0;
+      persistAutopair();  // preserve lastMintAt (Dec 24, 2026)
       storeDel("fleet-preset-state");
       reloadWithFleet(fleetSystem || "android");
     };

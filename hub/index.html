@@ -83,6 +83,7 @@
            background: var(--toast-bg); border: 1px solid var(--toast-border); color: var(--toast-text); padding: 10px 16px; border-radius: 999px;
            opacity: 0; transition: opacity .25s; pointer-events: none; max-width: 92vw; text-align: center; }
   #toast.show { opacity: 1; }
+  .card.deep { outline: 3px solid #4da3ff; outline-offset: 2px; }
 </style>
 </head>
 <body>
@@ -123,6 +124,15 @@ function render() {
     </div>`).join("");
   document.querySelectorAll(".games button").forEach(b =>
     b.onclick = () => launch(b.dataset.system, b.dataset.game));
+  // Deep link ?system=android (Modern Android VM launcher entry,
+  // Andrew Dec 27 2026): scroll that card into view + highlight, once
+  // only -- render() reruns on every status refresh.
+  if (!window._deepDone) {
+    const want = new URLSearchParams(location.search).get("system");
+    const card = want && document.querySelector(`.card[data-system="${CSS.escape(want)}"]`);
+    if (card) { window._deepDone = true; card.classList.add("deep");
+      setTimeout(() => card.scrollIntoView({behavior: "smooth", block: "center"}), 60); }
+  }
 }
 async function refreshStatus() {
   try {

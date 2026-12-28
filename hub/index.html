@@ -107,7 +107,7 @@ async function load() {
   setInterval(refreshStatus, 15000);
 }
 function render() {
-  $("cards").innerHTML = catalog.systems.map(s => `
+  $("cards").innerHTML = catalog.systems.filter(s => s.id !== "android").map(s => `
     <div class="card" data-system="${s.id}">
       <h2>${s.icon} ${s.name}</h2>
       <div class="engine">${s.engine} · ${s.status}</div>
@@ -124,8 +124,8 @@ function render() {
     </div>`).join("");
   document.querySelectorAll(".games button").forEach(b =>
     b.onclick = () => launch(b.dataset.system, b.dataset.game));
-  // Deep link ?system=android (Modern Android VM launcher entry,
-  // Andrew Dec 27 2026): scroll that card into view + highlight, once
+  // Deep link ?system=<id>: scroll that card into view + highlight, once
+  // (modern Android left this hub Dec 28 2026 — standalone app :8531).
   // only -- render() reruns on every status refresh.
   if (!window._deepDone) {
     const want = new URLSearchParams(location.search).get("system");

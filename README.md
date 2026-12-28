@@ -9,8 +9,17 @@ and are copied to `Y:\CloudGaming\` on the PC.
 
 - **Hub** (`hub/`, NUC, Tailscale Serve :8490 → local :8130) — the picker
   page: one card per system (Wii/GameCube, Wii U, 3DS, Epic/Rocket League,
-  modern Android, legacy Android, Steam), live PC status, launch/stop,
+  legacy Android, Steam), live PC status, launch/stop,
   gyro toggle. Registered in the Service Launcher as "Cloud Gaming".
+- **Modern Android VM** (`modern-android/`, NUC, Tailscale Serve :8531 ->
+  local :8143) — standalone Aero app split out of the Cloud Gaming hub
+  Dec 28, 2026 (Andrew). Own entry/icon/route; Launch/Resume/Stop + live
+  status, stream opens top-level so Safari keeps the MoonlightWeb
+  session cookie + MW-BIND key first-party (in the cross-port Aero
+  iframe the validate cookie was dropped and pairing looped through
+  mint cooldowns). AVD state untouched on Y:\\Android; the PC agent
+  catalog still carries the android system for launch, the hub catalog
+  no longer lists it. OpenRC: `modern-android-vm`.
 - **PC agent** (`pc-agent/agent.py`, FREEHPGAMER, localhost :8491,
   Tailscale Serve :8491) — status, launch/stop, and the gyro bridge.
   Runs as SYSTEM via the `CloudGamingAgent` scheduled task (boot + logon triggers,
@@ -49,11 +58,22 @@ and are copied to `Y:\CloudGaming\` on the PC.
 | Wii U | Cemu 2.6 | BOTW/Smash .wua + Mario Kart 8 (loose format, update/DLC in mlc) |
 | Nintendo 3DS | Azahar 2127.1.1 | Installed; 3DS library copying to PC |
 | Rocket League & Epic | Epic Launcher | Launcher present; Rocket League not installed yet (empty Y: folder) |
-| Android (modern) | Official Android Emulator | Android 16 / API 36 Google Play x86_64 image (AVD AndrewAndroid on Y:\\Android, Pixel 7 Pro profile, 4 GB RAM, 16 GB data, host GPU, WHPX accel); boot-verified headless Dec 16, 2026 (Play Store + GMS present, arm64 translation listed). |
+| Android (modern) | Official Android Emulator | Standalone app since Dec 28, 2026 (not a Cloud Gaming card). Android 16 / API 36 Google Play x86_64 image (AVD AndrewAndroid on Y:\\Android, Pixel 7 Pro profile, 4 GB RAM, 16 GB data, host GPU, WHPX accel); boot-verified headless Dec 16, 2026 (Play Store + GMS present, arm64 translation listed). |
 | Android 2.3 (legacy) | VirtualBox | Archived Android-x86 2.3 VM ISO (Internet Archive) installed to Y:\\Android\\legacy\\Android-2.3-Legacy (4 GB disk, 2 GB fake SD, GRUB, read-write /system); boot-verified to the Gingerbread home screen Dec 16, 2026. Hot Pursuit next. |
 | Steam | Steam Big Picture | Live; signed-in account, Terraria + tModLoader installed on C:, direct-launch buttons; Stop leaves Steam running for downloads |
 
 ## Version
+
+1.0.47 — Dec 28, 2026. Modern Android split out of Cloud Gaming into
+its own standalone Aero app (`modern-android/` v1.0.0, NUC :8531):
+hub catalog/card removed (legacy Android stays), launcher entry now
+points at the standalone route instead of the hub deep link, stream
+launches top-level + NUC proxy sets Partitioned/SameSite=None on the
+MoonlightWeb session cookie so Safari stops dropping it in the Aero
+iframe (validate 200 -> status unauthenticated -> mint-cooldown loop,
+Andrew live test Dec 28). PC Wi-Fi was disconnected with a stale
+default route; Ethernet 2 (USB GbE, metric 25) already preferred.
+AVD/emulator state untouched.
 
 1.0.45 — Dec 24, 2026. Android pairing mint 429: a successful
 mint/validate deleted the persisted autopair state (including

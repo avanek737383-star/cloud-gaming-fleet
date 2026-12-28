@@ -89,7 +89,13 @@ def test_mario_kart_8_in_all_catalog_copies():
                 os.path.join("pc-agent", "catalog.json")):
         with open(os.path.join(ROOT, rel), encoding="utf-8") as fh:
             copies.append(json.load(fh))
-    assert copies[0] == copies[1] == copies[2], "catalog copies drifted"
+    # Dec 28, 2026: modern Android is a standalone app; the hub catalog
+    # drops it, root/pc-agent keep it for the agent launch path.
+    assert copies[0] == copies[2], "root/pc-agent catalog copies drifted"
+    hub_expected = json.loads(json.dumps(copies[0]))
+    hub_expected["systems"] = [s for s in hub_expected["systems"]
+                               if s["id"] != "android"]
+    assert copies[1] == hub_expected, "hub catalog must be root minus android"
     version = open(os.path.join(ROOT, "VERSION"), encoding="utf-8").read().strip()
     assert copies[0]["version"] == version
     cemu = next(s for s in copies[0]["systems"] if s["id"] == "cemu")
@@ -202,6 +208,29 @@ def test_steam_card():
     html = open(os.path.join(ROOT, "hub", "index.html"), encoding="utf-8").read()
     assert "steamGames" in html and '"app" + g.appid' in html
 
+def test_modern_android_standalone():
+    # Andrew Dec 28, 2026: modern Android out of Cloud Gaming, own app.
+    hub = json.load(open(os.path.join(ROOT, "hub", "catalog.json"),
+                         encoding="utf-8"))
+    assert "android" not in [s["id"] for s in hub["systems"]]
+    assert "android-legacy" in [s["id"] for s in hub["systems"]]
+    html = open(os.path.join(ROOT, "hub", "index.html"),
+                encoding="utf-8").read()
+    assert 's.id !== "android"' in html
+    app = open(os.path.join(ROOT, "modern-android", "index.html"),
+               encoding="utf-8").read()
+    assert "fleet=android" in app and "/launch" in app
+    assert 'window.open(url, "_blank")' in app  # top-level stream tab
+    server = open(os.path.join(ROOT, "modern-android", "server.py"),
+                  encoding="utf-8").read()
+    assert "8143" in server and "8531" in server
+    assert open(os.path.join(ROOT, "modern-android", "VERSION"),
+                encoding="utf-8").read().strip() == "1.0.0"
+    caddy = open(os.path.join(ROOT, "pc-agent", "moonlight-proxy",
+                              "Caddyfile"), encoding="utf-8").read()
+    assert "taile72a68.ts.net:8531" in caddy
+
+
 if __name__ == "__main__":
     test_catalog_systems()
     test_dsu_packet_shape()
@@ -210,11 +239,12 @@ if __name__ == "__main__":
     test_hub_game_buttons_centered_and_auto_theme()
     test_mario_kart_8_in_all_catalog_copies()
     test_android_is_real_google_image()
+    test_modern_android_standalone()
     test_stream_auto_launch_no_pin()
     test_legacy_android_and_loading_overlay()
     test_static_assets_served_by_caddy()
     test_steam_card()
-    print("11/11 pass")
+    print("12/12 pass")
 
 
 
@@ -695,3 +725,5 @@ def test_mint_429_preserve_last_mint_v1045():
     assert "autopairRetryUntil - now" in overlay
     assert open(os.path.join(ROOT, "VERSION"),
                 encoding="utf-8").read().strip() == "1.0.45"
+
+

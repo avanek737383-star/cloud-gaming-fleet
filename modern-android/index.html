@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#eef7f0">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#07130c">
+<title>🤖 Modern Android VM</title>
+<link rel="manifest" href="manifest.json">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Android VM">
+<link rel="apple-touch-icon" href="icon.svg">
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg:#07130c; --text:#eef7f0; --muted:#9db8a6; --card:#0d2015;
+    --border:#1e3d29; --btn:#123524; --btn-text:#dff5e6;
+    --accent:#3ddc84; --accent-text:#05240f; --warn:#fbbf24;
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      --bg:#eef7f0; --text:#10241a; --muted:#4c6a58; --card:#ffffff;
+      --border:#cfe5d6; --btn:#e2f2e7; --btn-text:#123524;
+      --accent:#1da85c; --accent-text:#ffffff; --warn:#b45309;
+    }
+  }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { height:100%; }
+  body {
+    margin:0; font-family:-apple-system, system-ui, sans-serif;
+    background:var(--bg); color:var(--text);
+    /* Top-hat: content clears the Aero Awake/X pills (safe-area+28),
+       no in-app name header duplicating the shell. */
+    padding:calc(env(safe-area-inset-top,0px) + 44px) 18px
+            calc(env(safe-area-inset-bottom,0px) + 18px);
+    display:flex; flex-direction:column; align-items:center;
+    overflow-x:clip;
+  }
+  .phone {
+    width:min(300px, 78vw); aspect-ratio:9/18.5; max-height:52dvh;
+    border:3px solid var(--border); border-radius:38px;
+    background:linear-gradient(160deg,#0d2818,#07130c 60%);
+    display:flex; flex-direction:column; align-items:center;
+    justify-content:center; gap:10px; position:relative;
+    box-shadow:0 18px 44px rgba(0,0,0,.35);
+  }
+  .phone .bot { font-size:84px; line-height:1; }
+  .phone .ver { color:#9fe8bb; font-size:15px; font-weight:600; }
+  .phone .sub { color:#6f9a80; font-size:12.5px; padding:0 22px; text-align:center; }
+  .dot { width:11px; height:11px; border-radius:50%; background:#5b6b60; }
+  .dot.on { background:var(--accent); box-shadow:0 0 10px var(--accent); }
+  .dot.busy { background:var(--warn); box-shadow:0 0 10px var(--warn); }
+  #status {
+    margin:18px 0 6px; max-width:560px; text-align:center;
+    color:var(--muted); font-size:14.5px; line-height:1.45;
+    white-space:pre-wrap; overflow-wrap:anywhere; min-height:42px;
+  }
+  .row { display:flex; gap:10px; flex-wrap:wrap; justify-content:center; margin-top:8px; }
+  button {
+    font:inherit; border:0; border-radius:14px; cursor:pointer;
+    padding:14px 26px; font-weight:700; font-size:16px;
+  }
+  #launch { background:var(--accent); color:var(--accent-text); }
+  #stop { background:var(--btn); color:var(--btn-text); }
+  button:disabled { opacity:.45; cursor:default; }
+  [hidden] { display:none !important; }
+  #toast {
+    position:fixed; left:50%; bottom:calc(24px + env(safe-area-inset-bottom,0px));
+    transform:translateX(-50%); background:var(--card); color:var(--text);
+    border:1px solid var(--border); padding:10px 16px; border-radius:999px;
+    opacity:0; transition:opacity .25s; pointer-events:none;
+    max-width:92vw; text-align:center; font-size:14px;
+  }
+  #toast.show { opacity:1; }
+</style>
+</head>
+<body>
+<div class="phone" aria-hidden="true">
+  <div class="bot">🤖</div>
+  <div class="ver">Android 16</div>
+  <div class="sub">Google Play image · AVD AndrewAndroid on FREEHPGAMER</div>
+  <div class="dot" id="dot"></div>
+</div>
+<div id="status">Checking the PC…</div>
+<div class="row">
+  <button id="launch" disabled>Launch Android</button>
+  <button id="stop" hidden>Stop Android</button>
+</div>
+<div id="toast"></div>
+<script>
+let cfg = null, streamUrl = null, running = null, agentUp = false;
+const $ = id => document.getElementById(id);
+function toast(msg) { const t = $("toast"); t.textContent = msg;
+  t.classList.add("show"); clearTimeout(t._h);
+  t._h = setTimeout(() => t.classList.remove("show"), 3200); }
+
+async function load() {
+  cfg = await (await fetch("config.json")).json();
+  streamUrl = cfg.stream_url;
+  refreshStatus();
+  setInterval(refreshStatus, 5000);
+}
+
+async function refreshStatus() {
+  try {
+    const st = await (await fetch(cfg.agent_url + "/status")).json();
+    agentUp = true;
+    running = st.running || null;
+    if (st.stream_url) streamUrl = st.stream_url;
+    // Borderless portrait path on iPhone/iPad when the virtual
+    // display driver is actually ready (same rule as the old hub).
+    const vd = st.virtual_display;
+    if (vd && vd.ready && vd.stream_url && /iPhone|iPad/.test(navigator.userAgent))
+      streamUrl = vd.stream_url;
+    const dot = $("dot"), launch = $("launch"), stop = $("stop");
+    if (running === "android/android16") {
+      dot.className = "dot on";
+      $("status").textContent =
+        "Android is running on FREEHPGAMER.\nResume drops you straight back into the stream — your apps and sign-in are right where you left them.";
+      launch.textContent = "▶ Resume Android";
+      stop.hidden = false;
+    } else if (running) {
+      dot.className = "dot busy";
+      $("status").textContent =
+        `FREEHPGAMER is busy with ${running}.\nLaunching Android stops that session first (one session owns the screen).`;
+      launch.textContent = "Launch Android";
+      stop.hidden = true;
+    } else {
+      dot.className = "dot";
+      $("status").textContent =
+        "Android is off. Launch boots the emulator on FREEHPGAMER and opens the stream — boot progress shows in-stream, pairing is automatic, no PIN.";
+      launch.textContent = "▶ Launch Android";
+      stop.hidden = true;
+    }
+    launch.disabled = false;
+  } catch (e) {
+    agentUp = false;
+    $("dot").className = "dot busy";
+    $("status").textContent =
+      "PC agent unreachable — is FREEHPGAMER awake and on the tailnet?";
+    $("launch").disabled = true;
+    $("stop").hidden = true;
+  }
+}
+
+function fleetUrl() {
+  // Cache-bust + &fleet=android so the stream overlay presets
+  // portrait/direct-touch before MoonlightWeb reads its settings
+  // (same contract the Cloud Gaming hub used).
+  const base = streamUrl || cfg.stream_url;
+  const hashIdx = base.indexOf("#");
+  const pre = hashIdx >= 0 ? base.slice(0, hashIdx) : base;
+  const fresh = pre + (pre.includes("?") ? "&" : "?") + "_fresh=" + Date.now()
+    + (hashIdx >= 0 ? base.slice(hashIdx) : "");
+  return fresh + (fresh.includes("#") ? "&" : "#") + "fleet=android";
+}
+
+async function launch() {
+  const url = fleetUrl();
+  const standalone = matchMedia("(display-mode: standalone)").matches
+    || navigator.standalone;
+  if (running === "android/android16") {
+    // Already up: resume only. Relaunching would re-run the arrange
+    // lifecycle against the live emulator for nothing.
+    if (standalone) location.href = url; else window.open(url, "_blank");
+    return;
+  }
+  // Open the stream tab synchronously so iOS doesn't popup-block it,
+  // then tell the PC to boot (standalone: POST first, then navigate —
+  // the v1.0.30 blank-white-screen lesson).
+  const tab = standalone ? null : window.open(url, "_blank");
+  toast("Launching Android — stream opening ▶");
+  try {
+    const r = await (await fetch(cfg.agent_url + "/launch", {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      keepalive: true,
+      body: JSON.stringify({system: cfg.system, game: cfg.game})})).json();
+    if (!r.ok) {
+      if (tab) tab.close();
+      toast("Launch failed: " + r.error);
+    } else if (!tab) {
+      location.href = url;
+    }
+  } catch (e) {
+    if (tab) tab.close();
+    toast("PC agent unreachable");
+  }
+  refreshStatus();
+}
+
+async function stop() {
+  if (!confirm("Stop Android? Unsaved work inside the emulator may be lost; installed apps and sign-in stay.")) return;
+  $("stop").disabled = true;
+  toast("Stopping Android…");
+  try {
+    const r = await (await fetch(cfg.agent_url + "/stop", {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: "{}"})).json();
+    toast(r.ok ? "Android stopped" : "Stop incomplete — check FREEHPGAMER");
+  } catch (e) { toast("PC agent unreachable"); }
+  $("stop").disabled = false;
+  refreshStatus();
+}
+
+$("launch").onclick = launch;
+$("stop").onclick = stop;
+load();
+</script>
+</body>
+</html>

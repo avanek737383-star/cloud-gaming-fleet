@@ -1,0 +1,14 @@
+#!/sbin/openrc-run
+name="Modern Android VM"
+description="Standalone Android 16 emulator front door (streamed from FREEHPGAMER)"
+command="/usr/bin/python3"
+command_args="-u /home/avanek/cloud-gaming-fleet/modern-android/server.py"
+command_user="avanek:avanek"
+directory="/home/avanek/cloud-gaming-fleet/modern-android"
+supervisor="supervise-daemon"
+respawn_delay=5
+respawn_max=10
+respawn_period=60
+output_log="/home/avanek/cloud-gaming-fleet/modern-android/server.log"
+error_log="/home/avanek/cloud-gaming-fleet/modern-android/server-error.log"
+depend() { need net; }

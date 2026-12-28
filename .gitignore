@@ -4,3 +4,5 @@ pc-screen*.png
 hub/server.log
 hub/server-error.log
 C:\AI\*
+
+modern-android/*.log

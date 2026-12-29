@@ -1045,9 +1045,10 @@ class Handler(BaseHTTPRequestHandler):
             # here; bounded fields only, never credentials/PINs.
             try:
                 keep = {k: body.get(k) for k in (
-                    "ev", "system", "authOk", "done", "streamReady",
-                    "mwBooted", "videoW", "videoH", "readyState",
-                    "pinVisible", "gateStage", "pct", "ua")
+                    "ev", "ver", "system", "authOk", "done",
+                    "streamReady", "mwBooted", "videoW", "videoH",
+                    "readyState", "pinVisible", "gateStage",
+                    "autopairWhy", "attempts", "pct", "ua")
                     if k in body}
                 with open(os.path.join(ROOT, "overlay-diag.log"),
                           "a", encoding="utf-8") as f:

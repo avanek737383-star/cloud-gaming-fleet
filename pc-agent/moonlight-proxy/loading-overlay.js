@@ -8,7 +8,7 @@
   // autopair loops hammered mint. One overlay per page, period.
   if (window.__fleetLoadingOverlay) return;
   window.__fleetLoadingOverlay = true;
-  var OVERLAY_VERSION = "1.0.49";
+  var OVERLAY_VERSION = "1.0.50";
 
   // Android portrait + direct touch (Andrew live test Dec 17, 2026):
   // MoonlightWeb's device size is forced landscape, so the virtual
@@ -518,7 +518,13 @@
   // for a PIN or refusing this browser, the curtain lifts immediately
   // so that message is what Andrew sees, not a silent percent.
   function refusalText(text) {
-    return /refused this browser|\bPIN\b|pair this|pairing|not paired/i
+    // Strong refusal only (Dec 29, 2026): the hosts page itself
+    // carries "NOT PAIRED" (Sunshine fallback card) and pairing
+    // words while authenticated, so the old broad regex made
+    // checkRefusal reset authOk and re-mint PINs every 20 s in a
+    // mint-cooldown loop even though auth/status said
+    // authenticated and the cookie had stuck.
+    return /refused this browser|belongs to another browser|PIN required|enter (the )?PIN/i
       .test(text || "");
   }
   function pinPageVisible() {
@@ -529,7 +535,8 @@
     for (var i = 0; i < inputs.length; i++) {
       var ph = (inputs[i].placeholder || "") + " " +
                (inputs[i].name || "") + " " + (inputs[i].id || "");
-      if (/pin/i.test(ph) || inputs[i].type === "password") return true;
+      if ((/pin/i.test(ph) || inputs[i].type === "password") &&
+          inputs[i].getClientRects().length) return true;
     }
     return false;
   }
@@ -570,6 +577,12 @@
   }
   function autopair() {
     if (autopairStarted || authOk) return;
+    // Never mint on a guess (Dec 29, 2026): only a completed
+    // auth/status check that came back unauthenticated may start
+    // pairing. checkAuth calls autopair itself in that case; the
+    // refusal watcher racing ahead of the first status answer
+    // minted PINs for an already-authenticated browser.
+    if (!authChecked) return;
     if (presetReloadPending) return;  // never mint mid-preset-reload
     if (autopairExhausted) {
       if (!gateError) {
@@ -750,7 +763,12 @@
   }
   function checkRefusal() {
     if (done) return false;
+    if (!authChecked) return false;  // status answer decides first
     if (pinPageVisible()) {
+      // Strong refusal (MW-BIND session belongs to another
+      // browser) can appear while status says authenticated;
+      // that one re-pairs. Weak/hosts-page text no longer
+      // matches refusalText, so authenticated stays authenticated.
       authOk = false;
       autopair();  // pair behind the curtain; never reveal PIN page
       return true;

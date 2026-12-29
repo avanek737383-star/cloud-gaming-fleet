@@ -64,6 +64,22 @@ and are copied to `Y:\CloudGaming\` on the PC.
 
 ## Version
 
+1.0.50 — Dec 29, 2026. Stream WS origin fix + autopair gating:
+Andrew's 2:18-2:19 PM Safari retest (normal + Private) still
+looped mint-cooldown after the CHIPS fix, but log evidence shows
+pairing/cookie were fine (validate 200, auth/status authenticated
+size, cookie sent back). MoonlightWeb server log: "WebSocket
+upgrade refused: origin https://host:8502 does not match host
+host" — NUC nginx sent Host without the port ($host), so the
+stream WS 403'd, the app fell back to the hosts page, and the
+overlay's broad refusal regex (NOT PAIRED card text) reset
+authOk and re-minted every 20 s. Fixes: nginx Host $http_host
+(port preserved) in repo + live conf; overlay mints only after
+a status check confirms unauthenticated, refusal text narrowed
+to strong MW-BIND/PIN-required phrases + visible PIN input;
+agent diag keep-list now actually records ver/autopairWhy/
+attempts (v1.0.49 beacon fields were dropped server-side).
+
 1.0.49 — Dec 29, 2026. Pairing cookie CHIPS fix: Andrew's 2:13 PM
 Safari live test still looped mint-cooldown with SameSite=Lax;
 Caddy access log shows validate 200 then auth/status with no

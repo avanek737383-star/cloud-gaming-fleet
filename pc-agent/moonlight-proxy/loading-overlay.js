@@ -8,7 +8,7 @@
   // autopair loops hammered mint. One overlay per page, period.
   if (window.__fleetLoadingOverlay) return;
   window.__fleetLoadingOverlay = true;
-  var OVERLAY_VERSION = "1.0.45";
+  var OVERLAY_VERSION = "1.0.49";
 
   // Android portrait + direct touch (Andrew live test Dec 17, 2026):
   // MoonlightWeb's device size is forced landscape, so the virtual
@@ -550,7 +550,7 @@
   // 22 s. Attempts/nextAt/lastMint survive reloads; a minimum mint
   // interval is recorded BEFORE minting so a mid-mint reload cannot
   // re-mint. retry_after is honored across loads via nextAt.
-  var autopairNextAt = 0, autopairExhausted = false;
+  var autopairNextAt = 0, autopairExhausted = false, autopairWhy = null;
   var MINT_MIN_INTERVAL_MS = 20000;
   (function restoreAutopair() {
     var st = storeGet("fleet-autopair-state");
@@ -681,6 +681,7 @@
         autopairStarted = false;
         autopairAttempts += 1;
         var why = stage + ": " + ((err && err.message) || err);
+        autopairWhy = why; diagBeacon("autopair-fail");
         if (autopairAttempts < 8) {
           var wait = Math.min(45000,
             1000 * Math.pow(2, autopairAttempts));
@@ -955,6 +956,7 @@
           videoW: v ? v.videoWidth : 0, videoH: v ? v.videoHeight : 0,
           readyState: v ? v.readyState : -1,
           pinVisible: pinPageVisible(), gateStage: gateStage,
+          autopairWhy: autopairWhy, attempts: autopairAttempts,
           pct: displayPct,
           ua: (navigator.userAgent || "").slice(0, 80) }) })
         .catch(function () {});

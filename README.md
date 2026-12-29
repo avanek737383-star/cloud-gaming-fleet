@@ -64,6 +64,17 @@ and are copied to `Y:\CloudGaming\` on the PC.
 
 ## Version
 
+1.0.49 — Dec 29, 2026. Pairing cookie CHIPS fix: Andrew's 2:13 PM
+Safari live test still looped mint-cooldown with SameSite=Lax;
+Caddy access log shows validate 200 then auth/status with no
+cookie at all — WebKit drops the unpartitioned session cookie in
+the cross-origin Aero iframe chain (8462 -> 8531 -> 8502) under
+Strict, None, and Lax alike. NUC stream proxy now emits
+SameSite=None; Secure; Partitioned (CHIPS), the opt-in jar keyed
+to the top-level Aero site, matching the partitioned MW-BIND
+identity storage. Overlay v1.0.49 beacons autopair failure stage
+(autopairWhy) so a future loop names itself in overlay-diag.log.
+
 1.0.48 — Dec 29, 2026. Modern Android truthful-state + in-window
 stream (modern-android v1.0.1): emulator had restored a frozen
 Dec 27 snapshot (Digital Wellbeing ANR) on Dec 28 and sat hung

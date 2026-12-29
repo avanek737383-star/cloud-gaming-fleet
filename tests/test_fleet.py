@@ -242,7 +242,7 @@ def test_modern_android_standalone():
     nginx = open(os.path.join(ROOT, "pc-agent", "moonlight-proxy",
                               "nuc-stream-nginx.conf"),
                  encoding="utf-8").read()
-    assert "samesite=lax" in nginx
+    assert "SameSite=None; Partitioned" in nginx and "proxy_hide_header Set-Cookie" in nginx
 
 
 if __name__ == "__main__":
@@ -718,7 +718,7 @@ def test_same_site_stream_and_static_sync_v1044():
     overlay = open(os.path.join(
         ROOT, "pc-agent/moonlight-proxy/loading-overlay.js"),
         encoding="utf-8").read()
-    assert 'OVERLAY_VERSION = "1.0.45"' in overlay
+    assert 'OVERLAY_VERSION = "1.0.49"' in overlay
     assert "ver: OVERLAY_VERSION" in overlay
     assert "urlPresetCount >= PRESET_CAP" in overlay
 
@@ -738,6 +738,6 @@ def test_mint_429_preserve_last_mint_v1045():
     assert "autopairRetryUntil" in overlay
     assert "autopairRetryUntil - now" in overlay
     assert open(os.path.join(ROOT, "VERSION"),
-                encoding="utf-8").read().strip() == "1.0.45"
+                encoding="utf-8").read().strip() == "1.0.49"
 
 

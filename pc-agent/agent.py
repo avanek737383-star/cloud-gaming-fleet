@@ -541,6 +541,55 @@ def session_watchdog():
 
 
 
+# Android truthful health (Andrew Dec 29, 2026): the emulator/AVD
+# live on Y:, a USB Sabrent SSD. If that SSD is unplugged, or the
+# guest restored a frozen snapshot and never finished booting
+# (Dec 27 guest clock, Digital Wellbeing ANR, still "running"
+# Dec 29), /status must say hung/storage-missing, never plain
+# running. boot_completed via adb is the guest-alive proof;
+# cached so /status stays cheap, bounded so a hung guest cannot
+# hang the agent.
+ANDROID_AVD = r"Y:\Android\avd\AndrewAndroid.avd"
+ANDROID_ADB = r"Y:\Android\Sdk\platform-tools\adb.exe"
+_health_cache = {"at": 0, "value": None}
+
+
+def android_health():
+    now = time.time()
+    if _health_cache["value"] and now - _health_cache["at"] < 10:
+        return _health_cache["value"]
+    storage = os.path.isdir(ANDROID_AVD)
+    qemu = proc_running("qemu-system-x86_64")
+    boot = None
+    if qemu and storage and os.path.exists(ANDROID_ADB):
+        try:
+            out = subprocess.run(
+                [ANDROID_ADB, "shell", "getprop", "sys.boot_completed"],
+                capture_output=True, text=True, timeout=6).stdout.strip()
+            boot = out == "1"
+        except Exception:
+            boot = False
+    since = STATE["since"] or 0
+    age = now - since if since else 0
+    if not storage:
+        state = "storage-missing"
+        detail = "Y: SSD / AVD not visible"
+    elif not qemu:
+        state, detail = "off", None
+    elif boot:
+        state, detail = "running", None
+    elif age > 360:
+        state = "hung"
+        detail = f"boot_completed not set after {int(age // 60)} min"
+    else:
+        state, detail = "booting", None
+    value = {"state": state, "storage_present": storage,
+             "qemu_running": qemu, "boot_completed": boot,
+             "detail": detail}
+    _health_cache.update(at=now, value=value)
+    return value
+
+
 def status():
     games = []
     for system in CATALOG["systems"]:
@@ -551,7 +600,19 @@ def status():
             games.append({"system": system["id"], "game": game["id"],
                           "present": bool(path) and size > 0 and size >= expected,
                           "size": size, "expected": expected})
+    health = android_health()
+    if STATE["running"] == "android/android16" and not health["qemu_running"]:
+        # Process gone (killed/crashed/SSD yanked): state must not
+        # keep claiming Android is running.
+        STATE["running"] = None
+        STATE["since"] = None
+        _persist_state()
+        try:
+            os.remove(GPU_FLAG)
+        except OSError:
+            pass
     return {"ok": True, "version": CATALOG["version"], "gpu": gpu_info(),
+            "android_health": health,
             "running": STATE["running"], "since": STATE["since"],
             "gpu_flag": os.path.exists(GPU_FLAG),
             "gyro_clients": STATE["gyro_clients"], "gyro_packets": STATE["gyro_packets"],
@@ -640,7 +701,7 @@ def prepare_azahar_config():
             pass
 
 
-def launch(system_id, game_id):
+def launch(system_id, game_id, cold=False):
     system, game = find_game(system_id, game_id)
     if system_id == "steam" and game_id.startswith("app") and game_id[3:].isdigit():
         # Dynamic per-game button for any installed Steam title.
@@ -658,6 +719,10 @@ def launch(system_id, game_id):
         return {"ok": False, "error": f"game file still copying to PC: {path}"}
     if not os.path.exists(spec["exe"]):
         return {"ok": False, "error": f"launcher exe missing: {spec['exe']}"}
+    if system_id == "android" and not os.path.isdir(ANDROID_AVD):
+        return {"ok": False, "error": (
+            "Android storage missing: Y: SSD with the emulator/AVD "
+            "is not visible on FREEHPGAMER. Replug it and retry.")}
     with LAUNCH_LOCK:
         LAUNCH_GEN[0] += 1
         gen = LAUNCH_GEN[0]
@@ -665,14 +730,15 @@ def launch(system_id, game_id):
     write_readiness(system_id, game_id, "stopping-previous", 10, False,
                     at=launch_at)
     threading.Thread(target=_launch_lifecycle,
-                     args=(gen, system_id, game_id, spec, path, launch_at),
+                     args=(gen, system_id, game_id, spec, path, launch_at,
+                           cold),
                      daemon=True).start()
     return {"ok": True, "launched": f"{system_id}/{game_id}",
             "note": "Stopping previous, cooldown, then launching — "
                     "watch the loading percent."}
 
 
-def _launch_lifecycle(gen, system_id, game_id, spec, path, launch_at):
+def _launch_lifecycle(gen, system_id, game_id, spec, path, launch_at, cold=False):
     """Single-active-session enforcement: stop previous -> verify
     gone -> cooldown -> start next -> verify process -> ready (the
     focus-guard / arrange script flips ready when the game window
@@ -687,8 +753,11 @@ def _launch_lifecycle(gen, system_id, game_id, spec, path, launch_at):
     # downloads must not be interrupted; a Steam target still stops
     # the emulators so only one session owns the GPU/screen).
     others = [n for n in KILL if n != spec["proc"]]
-    if already:
-        others = [n for n in others]
+    if cold and system_id == "android":
+        # Hung guest: kill the emulator itself, then cold-boot
+        # without restoring the frozen snapshot.
+        others = list(KILL)
+        already = False
     killed, still = kill_and_verify(others)
     if superseded():
         return
@@ -709,6 +778,8 @@ def _launch_lifecycle(gen, system_id, game_id, spec, path, launch_at):
     if system_id == "azahar":
         prepare_azahar_config()
     args = [a.format(path=path) for a in spec["args"]]
+    if cold and system_id == "android":
+        args = ["cold"]
     with open(REQUEST, "w", encoding="utf-8") as fh:
         json.dump({"exe": spec["exe"], "args": args, "system": system_id,
                    "game": game_id, "at": launch_at,
@@ -959,7 +1030,7 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             body = {}
         if self.path == "/launch":
-            self._json(launch(body.get("system", ""), body.get("game", "")))
+            self._json(launch(body.get("system", ""), body.get("game", ""), bool(body.get("cold"))))
         elif self.path == "/stop":
             self._json(stop())
         elif self.path == "/autopair":

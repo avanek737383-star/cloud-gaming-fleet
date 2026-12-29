@@ -5,4 +5,8 @@ rem SDK + AVD live on Y: because C: is nearly full.
 set ANDROID_HOME=Y:\Android\Sdk
 set ANDROID_SDK_ROOT=Y:\Android\Sdk
 set ANDROID_AVD_HOME=Y:\Android\avd
-start "" "Y:\Android\Sdk\emulator\emulator.exe" -avd AndrewAndroid -gpu swiftshader_indirect -crash-report-mode disabled
+rem Cold boot (hung guest, Andrew Dec 29, 2026): skip restoring the
+rem frozen snapshot that left Digital Wellbeing ANR on screen.
+set EXTRA=
+if "%~1"=="cold" set EXTRA=-no-snapshot-load
+start "" "Y:\Android\Sdk\emulator\emulator.exe" -avd AndrewAndroid -gpu swiftshader_indirect -crash-report-mode disabled %EXTRA%

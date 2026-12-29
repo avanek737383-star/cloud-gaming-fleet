@@ -75,6 +75,22 @@
     max-width:92vw; text-align:center; font-size:14px;
   }
   #toast.show { opacity:1; }
+  /* Stream stays in this Aero window (Andrew Dec 29, 2026): no new
+     tab. The frame fits the window and re-fits on rotation --
+     portrait keeps a phone-shaped column, landscape fills. */
+  #streamWrap { position:fixed; inset:0; background:#000; z-index:5;
+    display:flex; align-items:center; justify-content:center; }
+  #streamWrap iframe { border:0; background:#000;
+    width:100%; height:100%; }
+  @media (orientation:portrait) {
+    #streamWrap iframe { width:min(100vw, calc(100dvh * 9 / 19.5));
+      height:100dvh; }
+  }
+  #streamBar { position:fixed; top:calc(env(safe-area-inset-top,0px) + 8px);
+    left:10px; z-index:6; display:flex; gap:8px; }
+  #streamBar button { padding:9px 16px; font-size:14px;
+    background:rgba(10,24,16,.82); color:#dff5e6;
+    border:1px solid var(--border); backdrop-filter:blur(8px); }
 </style>
 </head>
 <body>
@@ -89,6 +105,9 @@
   <button id="launch" disabled>Launch Android</button>
   <button id="stop" hidden>Stop Android</button>
 </div>
+<div id="streamWrap" hidden><iframe id="stream" title="Android stream"
+  allow="fullscreen; autoplay; gamepad; clipboard-read; clipboard-write"></iframe></div>
+<div id="streamBar" hidden><button id="back">← Android</button></div>
 <div id="toast"></div>
 <script>
 let cfg = null, streamUrl = null, running = null, agentUp = false;
@@ -107,6 +126,7 @@ async function load() {
 async function refreshStatus() {
   try {
     const st = await (await fetch(cfg.agent_url + "/status")).json();
+    window._health = st.android_health || {};
     agentUp = true;
     running = st.running || null;
     if (st.stream_url) streamUrl = st.stream_url;
@@ -116,7 +136,22 @@ async function refreshStatus() {
     if (vd && vd.ready && vd.stream_url && /iPhone|iPad/.test(navigator.userAgent))
       streamUrl = vd.stream_url;
     const dot = $("dot"), launch = $("launch"), stop = $("stop");
-    if (running === "android/android16") {
+    const health = st.android_health || {};
+    if (health.state === "storage-missing") {
+      dot.className = "dot busy";
+      $("status").textContent =
+        "Android storage is missing \u2014 the Y: SSD with the emulator/AVD is not visible on FREEHPGAMER. Replug it, then refresh. Android is NOT running.";
+      launch.textContent = "\u25b6 Launch Android";
+      stop.hidden = running !== "android/android16";
+    } else if (running === "android/android16" && health.state === "hung") {
+      dot.className = "dot busy";
+      $("status").textContent =
+        "Android is hung on FREEHPGAMER (emulator process alive, guest not finished booting" +
+        (health.detail ? ": " + health.detail : "") +
+        "). Restart cold-boots it without the frozen snapshot.";
+      launch.textContent = "\u21bb Restart Android (cold boot)";
+      stop.hidden = false;
+    } else if (running === "android/android16") {
       dot.className = "dot on";
       $("status").textContent =
         "Android is running on FREEHPGAMER.\nResume drops you straight back into the stream — your apps and sign-in are right where you left them.";
@@ -135,7 +170,7 @@ async function refreshStatus() {
       launch.textContent = "▶ Launch Android";
       stop.hidden = true;
     }
-    launch.disabled = false;
+    launch.disabled = health.state === "storage-missing";
   } catch (e) {
     agentUp = false;
     $("dot").className = "dot busy";
@@ -158,34 +193,42 @@ function fleetUrl() {
   return fresh + (fresh.includes("#") ? "&" : "#") + "fleet=android";
 }
 
+function showStream() {
+  $("stream").src = fleetUrl();
+  $("streamWrap").hidden = false;
+  $("streamBar").hidden = false;
+}
+function hideStream() {
+  $("stream").src = "about:blank";
+  $("streamWrap").hidden = true;
+  $("streamBar").hidden = true;
+  refreshStatus();
+}
+
 async function launch() {
-  const url = fleetUrl();
-  const standalone = matchMedia("(display-mode: standalone)").matches
-    || navigator.standalone;
-  if (running === "android/android16") {
-    // Already up: resume only. Relaunching would re-run the arrange
-    // lifecycle against the live emulator for nothing.
-    if (standalone) location.href = url; else window.open(url, "_blank");
+  // Same Aero window, always (Andrew Dec 29, 2026): the stream
+  // embeds here and fits the window/orientation; no new tab.
+  const health = window._health || {};
+  if (running === "android/android16" && health.state !== "hung") {
+    showStream();
     return;
   }
-  // Open the stream tab synchronously so iOS doesn't popup-block it,
-  // then tell the PC to boot (standalone: POST first, then navigate —
-  // the v1.0.30 blank-white-screen lesson).
-  const tab = standalone ? null : window.open(url, "_blank");
-  toast("Launching Android — stream opening ▶");
+  const cold = running === "android/android16" && health.state === "hung";
+  toast(cold ? "Restarting Android cold \u2014 stream opening \u25b6"
+             : "Launching Android \u2014 stream opening \u25b6");
+  showStream();
   try {
     const r = await (await fetch(cfg.agent_url + "/launch", {
       method: "POST", headers: {"Content-Type": "application/json"},
       keepalive: true,
-      body: JSON.stringify({system: cfg.system, game: cfg.game})})).json();
+      body: JSON.stringify({system: cfg.system, game: cfg.game,
+                            cold: cold})})).json();
     if (!r.ok) {
-      if (tab) tab.close();
+      hideStream();
       toast("Launch failed: " + r.error);
-    } else if (!tab) {
-      location.href = url;
     }
   } catch (e) {
-    if (tab) tab.close();
+    hideStream();
     toast("PC agent unreachable");
   }
   refreshStatus();
@@ -202,10 +245,11 @@ async function stop() {
     toast(r.ok ? "Android stopped" : "Stop incomplete — check FREEHPGAMER");
   } catch (e) { toast("PC agent unreachable"); }
   $("stop").disabled = false;
-  refreshStatus();
+  hideStream();
 }
 
 $("launch").onclick = launch;
+$("back").onclick = hideStream;
 $("stop").onclick = stop;
 load();
 </script>

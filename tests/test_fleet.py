@@ -220,15 +220,29 @@ def test_modern_android_standalone():
     app = open(os.path.join(ROOT, "modern-android", "index.html"),
                encoding="utf-8").read()
     assert "fleet=android" in app and "/launch" in app
-    assert 'window.open(url, "_blank")' in app  # top-level stream tab
+    # Dec 29, 2026: stream embeds in the same Aero window, no new tab;
+    # hung/storage-missing states are truthful, cold restart offered.
+    assert "window.open" not in app
+    assert "showStream" in app and "streamWrap" in app
+    assert "storage-missing" in app and "hung" in app and "cold" in app
     server = open(os.path.join(ROOT, "modern-android", "server.py"),
                   encoding="utf-8").read()
     assert "8143" in server and "8531" in server
     assert open(os.path.join(ROOT, "modern-android", "VERSION"),
-                encoding="utf-8").read().strip() == "1.0.0"
+                encoding="utf-8").read().strip() == "1.0.1"
     caddy = open(os.path.join(ROOT, "pc-agent", "moonlight-proxy",
                               "Caddyfile"), encoding="utf-8").read()
     assert "taile72a68.ts.net:8531" in caddy
+    agent_src = open(os.path.join(ROOT, "pc-agent", "agent.py"),
+                     encoding="utf-8").read()
+    assert "def android_health()" in agent_src
+    assert "storage-missing" in agent_src and "boot_completed" in agent_src
+    assert "no-snapshot-load" in open(os.path.join(
+        ROOT, "pc-agent", "android-launch.cmd"), encoding="utf-8").read()
+    nginx = open(os.path.join(ROOT, "pc-agent", "moonlight-proxy",
+                              "nuc-stream-nginx.conf"),
+                 encoding="utf-8").read()
+    assert "samesite=lax" in nginx
 
 
 if __name__ == "__main__":

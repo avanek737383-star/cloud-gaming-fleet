@@ -64,6 +64,21 @@ and are copied to `Y:\CloudGaming\` on the PC.
 
 ## Version
 
+1.0.48 — Dec 29, 2026. Modern Android truthful-state + in-window
+stream (modern-android v1.0.1): emulator had restored a frozen
+Dec 27 snapshot (Digital Wellbeing ANR) on Dec 28 and sat hung
+~21 h while status claimed running; stopped verifiably. Agent
+/status now reports android_health (storage-present on the Y: USB
+SSD, qemu process, adb boot_completed) with hung/storage-missing
+states, clears stale running state when qemu is gone, refuses
+launch when Y: is missing, and cold-boots (-no-snapshot-load) on
+hung restart. Resume/Launch embed the stream in the same Aero
+window (orientation-fitting frame, Back button), no new tab.
+Pairing loop root cause: Safari dropped the SameSite=None
+mw_session cookie even top-level (validate 200 -> reload
+unauthenticated -> mint cooldown); NUC proxy now sets
+SameSite=Lax (same nucwol3 host across Aero/app/stream ports).
+
 1.0.47 — Dec 28, 2026. Modern Android split out of Cloud Gaming into
 its own standalone Aero app (`modern-android/` v1.0.0, NUC :8531):
 hub catalog/card removed (legacy Android stays), launcher entry now

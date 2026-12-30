@@ -128,4 +128,24 @@ assert.deepStrictEqual(
   m.reconnectDecision({ count: 3, at: now - 11 * 60 * 1000 }, now),
   { action: "reload", count: 1 });
 console.log("reconnect cap ok");
+
+// Auth+ready advance (Dec 30, 2026 19% park): auth confirmed, gate
+// checked, no gate holding -> Connecting video target 92, never the
+// load-phase cap; without auth it still parks honestly at load.
+assert.strictEqual(m.phaseTarget(null, 0, 95, false, true), 92);
+assert.strictEqual(m.phaseTarget(null, 0, 95, false, false), 19);
+assert.strictEqual(m.phaseTarget("ready", 100, 95, false, true), 92);
+console.log("auth-ready phase target ok");
+
+// No-frame repair cap: 2 per 10 min, then manual Retry.
+assert.deepStrictEqual(m.repairDecision(null, now),
+  { action: "repair", count: 1 });
+assert.deepStrictEqual(m.repairDecision({ count: 1, at: now }, now),
+  { action: "repair", count: 2 });
+assert.deepStrictEqual(m.repairDecision({ count: 2, at: now }, now),
+  { action: "manual", count: 2 });
+assert.deepStrictEqual(
+  m.repairDecision({ count: 2, at: now - 11 * 60 * 1000 }, now),
+  { action: "repair", count: 1 });
+console.log("repair cap ok");
 process.exit(0);

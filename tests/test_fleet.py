@@ -234,7 +234,7 @@ def test_modern_android_standalone():
                   encoding="utf-8").read()
     assert "8143" in server and "8531" in server
     assert open(os.path.join(ROOT, "modern-android", "VERSION"),
-                encoding="utf-8").read().strip() == "1.0.2"
+                encoding="utf-8").read().strip() == "1.0.3"
     caddy = open(os.path.join(ROOT, "pc-agent", "moonlight-proxy",
                               "Caddyfile"), encoding="utf-8").read()
     assert "taile72a68.ts.net:8531" in caddy
@@ -723,7 +723,7 @@ def test_same_site_stream_and_static_sync_v1044():
     overlay = open(os.path.join(
         ROOT, "pc-agent/moonlight-proxy/loading-overlay.js"),
         encoding="utf-8").read()
-    assert 'OVERLAY_VERSION = "1.0.50"' in overlay
+    assert 'OVERLAY_VERSION = "1.0.53"' in overlay
     assert "ver: OVERLAY_VERSION" in overlay
     assert "urlPresetCount >= PRESET_CAP" in overlay
 
@@ -743,7 +743,7 @@ def test_mint_429_preserve_last_mint_v1045():
     assert "autopairRetryUntil" in overlay
     assert "autopairRetryUntil - now" in overlay
     assert open(os.path.join(ROOT, "VERSION"),
-                encoding="utf-8").read().strip() == "1.0.51"
+                encoding="utf-8").read().strip() == "1.0.53"
 
 
 
@@ -809,3 +809,139 @@ def test_android_idle_stop_v1051():
     assert 'note_activity("launch")' in src
     assert 'note_activity("gyro")' in src
     assert 'note_activity("agent-restart-grace")' in src
+
+
+def test_orphan_adoption_and_repair_v1053():
+    # Dec 30, 2026 19% stall: qemu up + boot_completed, agent
+    # running/state.json null, readiness.json android-ready+rect
+    # but BOM made json.load fail -> readiness idle, overlay gate
+    # stage empty, percent parked at load cap, idle 1586 s with no
+    # GPU flag, retries only reloaded the iframe.
+    import tempfile
+    import time as _time
+    import agent
+    health = {"state": "running", "storage_present": True,
+              "qemu_running": True, "boot_completed": True,
+              "detail": None}
+    # Pure adoption decision.
+    assert agent.adoption_decision(None, health)
+    assert not agent.adoption_decision("cemu/mk8", health)
+    assert not agent.adoption_decision(
+        None, {**health, "boot_completed": False})
+    assert not agent.adoption_decision(
+        None, {**health, "qemu_running": False})
+    # Pure repair cap: dedupe 20 s, cap 3 per 10 min.
+    now = 2_000_000.0
+    assert agent.repair_decision([], now) == ("repair", 0)
+    assert agent.repair_decision([now - 5], now)[0] == "recent"
+    assert agent.repair_decision(
+        [now - 300, now - 200, now - 100], now)[0] == "capped"
+    assert agent.repair_decision(
+        [now - 700, now - 650, now - 601], now) == ("repair", 0)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        saved = {k: getattr(agent, k) for k in
+                 ("STATE_FILE", "READINESS", "GPU_FLAG", "ROOT")}
+        saved_state = dict(agent.STATE)
+        saved_times = list(agent._REPAIR_TIMES)
+        try:
+            agent.STATE_FILE = os.path.join(tmp, "state.json")
+            agent.READINESS = os.path.join(tmp, "readiness.json")
+            agent.GPU_FLAG = os.path.join(tmp, "gpu-busy.flag")
+            agent.ROOT = tmp
+            agent.STATE.update(running=None, since=None, adopted=False,
+                               last_activity=now - 1586,
+                               last_activity_reason="autopair")
+            # BOM readiness exactly like arrange-android.ps1 writes.
+            rect = {"x": 0, "y": 0.2408, "w": 1, "h": 0.5179}
+            with open(agent.READINESS, "wb") as fh:
+                fh.write(b"\xef\xbb\xbf" + json.dumps(
+                    {"system": "android", "game": "android16",
+                     "stage": "ready", "percent": 100, "ready": True,
+                     "error": None, "at": now - 1600,
+                     "rect": rect}).encode())
+            assert agent._read_readiness_raw()["rect"] == rect
+            # Adoption owns it: running/since/flag/grace/readiness.
+            assert agent.maybe_adopt_android("test", health)
+            assert agent.STATE["running"] == "android/android16"
+            assert agent.STATE["adopted"] is True
+            assert os.path.exists(agent.GPU_FLAG)
+            assert json.load(open(agent.STATE_FILE))["running"] == \
+                "android/android16"
+            assert _time.time() - agent.STATE["last_activity"] < 5
+            ready = agent.readiness()
+            assert ready["ready"] and ready["stage"] == "ready"
+            assert ready["rect"] == rect  # rect preserved
+            # Grace: idle watchdog waits now, stops after 5 min
+            # with no stream (adopted session is idle-owned).
+            assert agent.idle_decision(
+                agent.STATE["running"], agent.STATE["last_activity"],
+                agent.STATE["last_activity"] + 299, False) == "wait"
+            assert agent.idle_decision(
+                agent.STATE["running"], agent.STATE["last_activity"],
+                agent.STATE["last_activity"] + 300, False) == "stop"
+            # Second adoption is a no-op (already owned).
+            assert not agent.maybe_adopt_android("test", health)
+
+            # Repair: Sunshine relaunched, emulator never killed.
+            cmds = []
+            orig_run, orig_proc = agent.subprocess.run, agent.proc_running
+            orig_health = agent.android_health
+            try:
+                agent._REPAIR_TIMES[:] = []
+                agent.subprocess.run = lambda cmd, **kw: (
+                    cmds.append(list(cmd)) or type(
+                        "R", (), {"returncode": 0, "stdout": "",
+                                  "stderr": ""})())
+                agent.proc_running = lambda name: True
+                agent.android_health = lambda: health
+                obj, code = agent.repair("test")
+                assert code == 200 and obj["ok"], obj
+                assert obj["qemu_running"] and obj["boot_completed"]
+                assert ["net", "stop", "SunshineService"] in cmds
+                assert ["net", "start", "SunshineService"] in cmds
+                assert not any("taskkill" in c[0] for c in cmds)
+                assert not any("qemu" in " ".join(c) for c in cmds)
+                # Immediate second call dedupes, no restart storm.
+                obj2, code2 = agent.repair("test")
+                assert code2 == 200 and obj2["deduped"]
+                assert len(cmds) == 2
+                # Cap: 3 in window -> 429, no commands run.
+                agent._REPAIR_TIMES[:] = [_time.time() - 300,
+                                          _time.time() - 200,
+                                          _time.time() - 100]
+                obj3, code3 = agent.repair("test")
+                assert code3 == 429 and obj3["capped"]
+                assert len(cmds) == 2
+            finally:
+                agent.subprocess.run = orig_run
+                agent.proc_running = orig_proc
+                agent.android_health = orig_health
+        finally:
+            for k, v in saved.items():
+                setattr(agent, k, v)
+            agent.STATE.clear()
+            agent.STATE.update(saved_state)
+            agent._REPAIR_TIMES[:] = saved_times
+
+    # Wiring: endpoint, same-origin route, overlay + parent repair.
+    src = open(os.path.join(ROOT, "pc-agent", "agent.py"),
+               encoding="utf-8").read()
+    assert '"/repair"' in src and "def maybe_adopt_android" in src
+    assert 'maybe_adopt_android("agent-startup")' in src
+    assert 'maybe_adopt_android("idle-watchdog")' in src
+    assert "utf-8-sig" in src
+    caddy = open(os.path.join(ROOT, "pc-agent", "moonlight-proxy",
+                              "Caddyfile"), encoding="utf-8").read()
+    assert "/fleet/repair" in caddy
+    overlay = open(os.path.join(
+        ROOT, "pc-agent/moonlight-proxy/loading-overlay.js"),
+        encoding="utf-8").read()
+    assert 'fetch("/fleet/repair"' in overlay
+    assert "authReadyNoGate" in overlay and "NO_FRAME_MS" in overlay
+    assert "Repairing stream session" in overlay
+    parent = open(os.path.join(ROOT, "modern-android", "index.html"),
+                  encoding="utf-8").read()
+    assert "repairThenReload" in parent and '"/repair"' in parent
+    assert 'repairThenReload("parent-watchdog")' in parent
+    assert 'repairThenReload("parent-manual-retry")' in parent

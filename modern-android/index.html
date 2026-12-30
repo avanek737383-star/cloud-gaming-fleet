@@ -135,7 +135,9 @@ async function refreshStatus() {
     const st = await (await fetch(cfg.agent_url + "/status")).json();
     window._health = st.android_health || {};
     agentUp = true;
-    running = st.running || null;
+    running = st.running ||
+      ((st.android_health || {}).state === "running"
+        ? "android/android16" : null);
     if (st.stream_url) streamUrl = st.stream_url;
     // Borderless portrait path on iPhone/iPad when the virtual
     // display driver is actually ready (same rule as the old hub).
@@ -216,6 +218,27 @@ function hideReconnect() {
 // postMessages frame-live (a real decoded frame), never just
 // iframe load. No frame in 20s = say so, offer Retry, one
 // automatic reattach first.
+// Bounded repair before reload (Dec 30, 2026 19% stall): an
+// iframe reload alone cannot unwedge a Sunshine/MoonlightWeb
+// session or adopt an orphaned emulator. Watchdog + manual Retry
+// POST the agent's capped /repair first (relaunches the stream
+// session, emulator untouched), then reload the frame.
+async function repairThenReload(reason) {
+  showReconnect("Repairing stream session\u2026", false);
+  try {
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), 25000);
+    await fetch(cfg.agent_url + "/repair", {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      signal: ctl.signal,
+      body: JSON.stringify({system: "android", reason})});
+    clearTimeout(t);
+  } catch (e) { /* reload anyway; agent cap/state stays truthful */ }
+  if (!streamOpen) return;
+  showReconnect("Reconnecting to Android\u2026", false);
+  $("stream").src = fleetUrl();
+  armReconnectWatchdog();
+}
 function armReconnectWatchdog(ms) {
   clearTimeout(reconnectTimer);
   reconnectTimer = setTimeout(() => {
@@ -224,9 +247,7 @@ function armReconnectWatchdog(ms) {
       showReconnect("Still connecting\u2026", false);
     if (reconnectAttempts < 1) {
       reconnectAttempts += 1;
-      showReconnect("Still reconnecting\u2026 trying again", false);
-      $("stream").src = fleetUrl();
-      armReconnectWatchdog();
+      repairThenReload("parent-watchdog");
     } else {
       showReconnect("Stream didn\u2019t come back \u2014 FREEHPGAMER may be " +
         "asleep or hung. Tap Retry, or wake/check the PC.", true);
@@ -284,9 +305,7 @@ window.addEventListener("message", e => {
 });
 $("reconnectRetry").onclick = () => {
   reconnectAttempts = 0;
-  showReconnect("Reconnecting to Android\u2026", false);
-  $("stream").src = fleetUrl();
-  armReconnectWatchdog();
+  repairThenReload("parent-manual-retry");
 };
 
 async function launch() {

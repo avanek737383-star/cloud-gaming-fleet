@@ -64,6 +64,24 @@ and are copied to `Y:\CloudGaming\` on the PC.
 
 ## Version
 
+1.0.53 — Dec 30, 2026. Android stream stall at 19% fixed
+(Modern Android v1.0.3). Root chain: qemu was up and
+boot_completed but orphaned — agent running/state.json null, so
+running/readiness disagreed, idle ran 1586 s+ with no GPU flag
+(Folding@home competing), and retries only reloaded the iframe.
+Bonus root: readiness.json carries a PowerShell UTF-8 BOM, so the
+agent's json.load threw and readiness reported idle; the overlay
+gate stage stayed empty and percent parked at the load cap.
+Fixes: agent adopts a boot-completed orphan in status/readiness/
+startup/idle-watchdog/launch (running persisted, GPU flag back,
+activity grace, readiness ready with rect preserved, BOM-safe
+reads); overlay advances to Connecting video ~92% when auth is
+confirmed and no gate holds; bounded auto-repair — overlay after
+12 s auth+ready with no frame (cap 2/10 min) and parent
+watchdog/manual Retry POST agent /repair before reloading, which
+relaunches Sunshine/MoonlightWeb session without killing the
+emulator (cap 3/10 min, 20 s dedupe, truthful capped state).
+
 1.0.52 — Dec 29, 2026. Modern Android reattach after screen
 off/background (Andrew 9:47 PM: screen off/on -> loading %, out/
 back -> blank white stream, nothing recovered it). Two layers:

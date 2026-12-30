@@ -43,7 +43,9 @@ LAUNCH_GEN = [0]  # newer launch supersedes an in-flight lifecycle
 STATE = {"running": None, "since": None, "gyro_clients": 0, "gyro_packets": 0,
          "recovery": {"state": "idle", "detail": None, "at": None, "attempts": 0},
          "last_activity": None, "last_activity_reason": None,
-         "idle_stop": None}
+         "idle_stop": None, "adopted": False,
+         "repair": {"state": "idle", "detail": None, "at": None,
+                    "attempts": 0}}
 # Idle auto-stop (Andrew Dec 29, 2026): the Modern Android emulator
 # must shut down 5 minutes after last activity. It never did before
 # v1.0.51 -- no idle timer existed at all; the only 5-minute thing
@@ -357,6 +359,92 @@ def write_readiness(system_id, game_id, stage, percent, ready,
     return data
 
 
+def _read_readiness_raw():
+    # utf-8-sig (Dec 30, 2026 19% stall): arrange-android.ps1 writes
+    # readiness.json with a UTF-8 BOM; plain utf-8 json.load threw,
+    # readiness() reported idle, the overlay gate stage stayed empty
+    # and its percent parked at the load-phase cap (~19%) forever
+    # even though the file said android ready with a rect.
+    try:
+        return json.load(open(READINESS, encoding="utf-8-sig"))
+    except Exception:
+        return None
+
+
+def adoption_decision(running, health):
+    """Pure: adopt an orphaned emulator only when nothing else owns
+    the session and the guest provably finished booting."""
+    return bool(not running and health
+                and health.get("qemu_running")
+                and health.get("boot_completed"))
+
+
+def maybe_adopt_android(reason, health=None):
+    """Adopt an orphaned, boot-completed emulator (Dec 30, 2026).
+
+    Root of the 19% stall: qemu was up and boot_completed, but the
+    agent's running/state.json were null (agent restart / lifecycle
+    never recorded it), so readiness/running disagreed, the idle
+    watchdog never owned it (idle 1586 s+, no GPU flag, Folding@home
+    competing), and every retry just reloaded the iframe. Adoption
+    makes the agent own it again: running/since persisted, GPU flag
+    restored, a fresh activity grace so idle-stop cannot kill it
+    before Andrew reattaches, readiness reconciled to ready with
+    the arrange rect preserved. The emulator is never touched."""
+    if STATE["running"]:
+        return False
+    if health is None:
+        health = android_health()
+    if not adoption_decision(STATE["running"], health):
+        return False
+    raw = _read_readiness_raw() or {}
+    rect = raw.get("rect") if raw.get("system") == "android" else None
+    since = raw.get("at") if raw.get("system") == "android" else None
+    STATE["running"] = "android/android16"
+    STATE["since"] = since or time.time()
+    STATE["adopted"] = True
+    _persist_state()
+    try:
+        os.makedirs(os.path.dirname(GPU_FLAG) or ".", exist_ok=True)
+        with open(GPU_FLAG, "w") as fh:
+            fh.write("cloud-gaming\n")
+    except OSError:
+        pass
+    note_activity("adopted-orphan-emulator")
+    write_readiness("android", "android16", "ready", 100, True,
+                    at=STATE["since"], rect=rect)
+    try:
+        with open(os.path.join(ROOT, "adoption.log"), "a",
+                  encoding="utf-8") as fh:
+            fh.write("%s adopted orphaned emulator (%s)\n" % (
+                time.strftime("%Y-%m-%d %H:%M:%S"), reason))
+    except OSError:
+        pass
+    return True
+
+
+def reconcile_readiness(health=None):
+    """Running Android + boot_completed must not report idle/stale
+    readiness. Only repairs missing/idle/foreign readiness; an
+    in-flight arrange (android, not ready) is left to finish."""
+    if STATE["running"] != "android/android16":
+        return
+    if health is None:
+        health = android_health()
+    if not (health.get("qemu_running") and health.get("boot_completed")):
+        return
+    raw = _read_readiness_raw()
+    if raw and raw.get("system") == "android" and raw.get("ready"):
+        return
+    if raw and raw.get("system") == "android" and not raw.get("ready") \
+            and not STATE["adopted"]:
+        return  # arrange still driving a fresh launch
+    rect = raw.get("rect") if raw and raw.get("system") == "android" \
+        else None
+    write_readiness("android", "android16", "ready", 100, True,
+                    at=STATE["since"] or time.time(), rect=rect)
+
+
 def readiness():
     """Launch lifecycle milestones for the loading-overlay gate.
 
@@ -370,9 +458,10 @@ def readiness():
     by an old launch. The rect (Android phone window, fractions of
     the capture) drives client-side input confinement.
     """
-    try:
-        data = json.load(open(READINESS, encoding="utf-8"))
-    except Exception:
+    maybe_adopt_android("readiness-poll")
+    reconcile_readiness()
+    data = _read_readiness_raw()
+    if data is None:
         return {"ok": True, "ready": True, "percent": 100, "stage": "idle"}
     if not data.get("system") or data.get("ready"):
         data.setdefault("percent", 100)
@@ -600,6 +689,10 @@ def idle_decision(running, last_activity, now, stream_connected):
 def idle_watchdog():
     while True:
         try:
+            if not STATE["running"]:
+                # An orphan must come under idle ownership even if
+                # nobody polls /status (adoption grants the grace).
+                maybe_adopt_android("idle-watchdog")
             running = STATE["running"]
             if running and running.split("/")[0] in IDLE_STOP_SYSTEMS:
                 decision = idle_decision(
@@ -678,6 +771,120 @@ def android_health():
     return value
 
 
+# Bounded stream-session repair (Dec 30, 2026): when auth + host
+# readiness are fine but no video frame ever arrives, reloading the
+# iframe alone cannot fix a wedged Sunshine/MoonlightWeb session.
+# /repair relaunches that session layer WITHOUT killing the
+# emulator: adopt/reconcile first, restart SunshineService, start
+# MoonlightWeb via its task only if it is down, verify both plus
+# qemu afterwards. Capped (3 per 10 min, 20 s dedupe) so parent +
+# overlay watchdogs together cannot restart-storm the PC.
+REPAIR_CAP = 3
+REPAIR_WINDOW_SECONDS = 600
+REPAIR_MIN_INTERVAL_SECONDS = 20
+_REPAIR_LOCK = threading.Lock()
+_REPAIR_TIMES = []
+
+
+def repair_decision(times, now):
+    """Pure: ('repair'|'recent'|'capped', retry_after_s)."""
+    recent = [t for t in times if now - t < REPAIR_WINDOW_SECONDS]
+    if recent and now - recent[-1] < REPAIR_MIN_INTERVAL_SECONDS:
+        return "recent", max(
+            1, int(REPAIR_MIN_INTERVAL_SECONDS - (now - recent[-1])))
+    if len(recent) >= REPAIR_CAP:
+        return "capped", max(
+            1, int(REPAIR_WINDOW_SECONDS - (now - recent[0])))
+    return "repair", 0
+
+
+def repair(reason="retry"):
+    adopted = maybe_adopt_android("repair")
+    reconcile_readiness()
+    note_activity("repair")
+    now = time.time()
+    with _REPAIR_LOCK:
+        decision, retry_after = repair_decision(_REPAIR_TIMES, now)
+        if decision == "repair":
+            _REPAIR_TIMES[:] = [t for t in _REPAIR_TIMES
+                                if now - t < REPAIR_WINDOW_SECONDS]
+            _REPAIR_TIMES.append(now)
+        attempts = len([t for t in _REPAIR_TIMES
+                        if now - t < REPAIR_WINDOW_SECONDS])
+    base = {"adopted": adopted or STATE["adopted"],
+            "running": STATE["running"], "attempts": attempts,
+            "qemu_running": proc_running("qemu-system-x86_64")}
+    if decision == "recent":
+        # Parent + overlay both firing is one repair, not two.
+        return {**base, "ok": True, "deduped": True,
+                "retry_after": retry_after,
+                "detail": "Repair already ran seconds ago; "
+                          "reconnecting to the relaunched session."}, 200
+    if decision == "capped":
+        STATE["repair"] = {
+            "state": "capped",
+            "detail": "Stream repair cap reached (3 per 10 min) — "
+                      "not restarting Sunshine again. Check "
+                      "FREEHPGAMER, or wait and retry.",
+            "at": now, "attempts": attempts}
+        return {**base, "ok": False, "capped": True,
+                "retry_after": retry_after,
+                "error": STATE["repair"]["detail"]}, 429
+    actions = []
+    STATE["repair"] = {"state": "repairing",
+                       "detail": "Relaunching Sunshine/MoonlightWeb "
+                                 "session (emulator untouched)…",
+                       "at": now, "attempts": attempts}
+    # SunshineService respawns Sunshine in the console session;
+    # the emulator/game processes are never in this path.
+    subprocess.run(["net", "stop", "SunshineService"],
+                   capture_output=True, text=True, timeout=30)
+    run = subprocess.run(["net", "start", "SunshineService"],
+                         capture_output=True, text=True, timeout=30)
+    actions.append("sunshine-service-restarted"
+                   if run.returncode == 0 else
+                   f"sunshine-service-start-exit-{run.returncode}")
+    if not proc_running("MoonlightWeb"):
+        run = subprocess.run(["schtasks", "/run", "/tn", "MoonlightWeb"],
+                             capture_output=True, text=True, timeout=20)
+        actions.append("moonlightweb-task-started"
+                       if run.returncode == 0 else
+                       f"moonlightweb-task-exit-{run.returncode}")
+    deadline = time.time() + 15
+    while time.time() < deadline and not (
+            proc_running("sunshine") and proc_running("MoonlightWeb")):
+        time.sleep(1)
+    _health_cache.update(at=0, value=None)
+    health = android_health()
+    sunshine = proc_running("sunshine")
+    moonlightweb = proc_running("MoonlightWeb")
+    ok = sunshine and moonlightweb
+    STATE["repair"] = {
+        "state": "repaired" if ok else "failed",
+        "detail": ("Stream session relaunched; emulator kept "
+                   "running. Reconnecting…" if ok else
+                   "Repair ran but Sunshine/MoonlightWeb did not "
+                   "both come back within 15 s. Check FREEHPGAMER."),
+        "at": time.time(), "attempts": attempts}
+    try:
+        with open(os.path.join(ROOT, "repair.log"), "a",
+                  encoding="utf-8") as fh:
+            fh.write("%s repair (%s) actions=%s sunshine=%s mw=%s "
+                     "qemu=%s boot=%s\n" % (
+                         time.strftime("%Y-%m-%d %H:%M:%S"), reason,
+                         ",".join(actions), sunshine, moonlightweb,
+                         health["qemu_running"],
+                         health["boot_completed"]))
+    except OSError:
+        pass
+    return {**base, "ok": ok, "actions": actions,
+            "sunshine": sunshine, "moonlightweb": moonlightweb,
+            "qemu_running": health["qemu_running"],
+            "boot_completed": health["boot_completed"],
+            "readiness": readiness(),
+            "detail": STATE["repair"]["detail"]}, (200 if ok else 502)
+
+
 def status():
     games = []
     for system in CATALOG["systems"]:
@@ -694,13 +901,19 @@ def status():
         # keep claiming Android is running.
         STATE["running"] = None
         STATE["since"] = None
+        STATE["adopted"] = False
         _persist_state()
         try:
             os.remove(GPU_FLAG)
         except OSError:
             pass
+    # Orphaned boot-completed emulator: adopt so running/readiness/
+    # idle/GPU-flag agree again (Dec 30, 2026 19% stall).
+    maybe_adopt_android("status-poll", health)
+    reconcile_readiness(health)
     return {"ok": True, "version": CATALOG["version"], "gpu": gpu_info(),
-            "android_health": health,
+            "android_health": health, "adopted": STATE["adopted"],
+            "repair": STATE["repair"],
             "running": STATE["running"], "since": STATE["since"],
             "gpu_flag": os.path.exists(GPU_FLAG),
             "gyro_clients": STATE["gyro_clients"], "gyro_packets": STATE["gyro_packets"],
@@ -731,9 +944,9 @@ def _load_state():
     """Agent restart must not forget a live session (status mismatch
     Dec 16, 2026: emulator/Cemu alive, agent said something else)."""
     try:
-        data = json.load(open(STATE_FILE, encoding="utf-8"))
+        data = json.load(open(STATE_FILE, encoding="utf-8-sig"))
     except Exception:
-        return
+        data = {}
     running = data.get("running")
     if running:
         system_id = running.split("/")[0]
@@ -744,6 +957,11 @@ def _load_state():
             # Idle-stop grace: a restored session gets a full
             # 5 minutes to reattach a stream after agent restart.
             note_activity("agent-restart-grace")
+            reconcile_readiness()
+            return
+    # state.json null/missing but the emulator is alive and booted:
+    # adopt it at startup instead of orphaning it (Dec 30, 2026).
+    maybe_adopt_android("agent-startup")
 
 
 def kill_and_verify(names, timeout=15):
@@ -820,6 +1038,20 @@ def launch(system_id, game_id, cold=False):
         return {"ok": False, "error": (
             "Android storage missing: Y: SSD with the emulator/AVD "
             "is not visible on FREEHPGAMER. Replug it and retry.")}
+    if system_id == "android" and not cold:
+        # Already-booted emulator (owned or orphaned): resume it.
+        # Relaunching the wrapper over a live qemu is how the
+        # Dec 30, 2026 orphan state got created/kept.
+        health = android_health()
+        if maybe_adopt_android("launch-resume", health) or (
+                STATE["running"] == "android/android16"
+                and health["boot_completed"]):
+            note_activity("launch-resume")
+            reconcile_readiness(health)
+            return {"ok": True, "launched": "android/android16",
+                    "adopted": STATE["adopted"], "resumed": True,
+                    "note": "Android already running and booted — "
+                            "resuming the live emulator."}
     with LAUNCH_LOCK:
         LAUNCH_GEN[0] += 1
         gen = LAUNCH_GEN[0]
@@ -894,6 +1126,7 @@ def _launch_lifecycle(gen, system_id, game_id, spec, path, launch_at, cold=False
         return
     STATE["running"] = target
     STATE["since"] = time.time()
+    STATE["adopted"] = False
     _persist_state()
     # Verify the process actually appears (truthful percent).
     deadline = time.time() + 60
@@ -926,7 +1159,7 @@ def _launch_lifecycle(gen, system_id, game_id, spec, path, launch_at, cold=False
     deadline = time.time() + 90
     while time.time() < deadline and not superseded():
         try:
-            data = json.load(open(READINESS, encoding="utf-8"))
+            data = _read_readiness_raw() or {}
         except Exception:
             data = {}
         if data.get("ready") and data.get("at") == launch_at:
@@ -937,6 +1170,7 @@ def _launch_lifecycle(gen, system_id, game_id, spec, path, launch_at, cold=False
                             at=launch_at)
             STATE["running"] = None
             STATE["since"] = None
+            STATE["adopted"] = False
             _persist_state()
             return
         time.sleep(1)
@@ -972,6 +1206,7 @@ def stop():
                        capture_output=True, timeout=15)
     STATE["running"] = None
     STATE["since"] = None
+    STATE["adopted"] = False
     _persist_state()
     write_readiness(None, None, "idle", 100, True)
     return {"ok": True, "killed": killed, "still_running": []}
@@ -1134,6 +1369,11 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == "/autopair":
             obj, code = autopair_pin()
             self._json(obj, code)
+        elif self.path == "/repair":
+            # Bounded no-frame recovery: relaunch Sunshine/MW
+            # session, never kill the emulator (Dec 30, 2026).
+            obj, code = repair(str(body.get("reason") or "retry")[:40])
+            self._json(obj, code)
         elif self.path == "/diag":
             # Overlay diagnostic beacon (Dec 17, 2026 white page):
             # Andrew's iPhone loaded the stream shell but no stream
@@ -1148,7 +1388,8 @@ class Handler(BaseHTTPRequestHandler):
                     "ev", "ver", "system", "authOk", "done",
                     "streamReady", "mwBooted", "videoW", "videoH",
                     "readyState", "pinVisible", "gateStage",
-                    "autopairWhy", "attempts", "pct", "ua")
+                    "autopairWhy", "attempts", "pct", "ua",
+                    "noFrameMs", "repairAttempts")
                     if k in body}
                 with open(os.path.join(ROOT, "overlay-diag.log"),
                           "a", encoding="utf-8") as f:

@@ -80,6 +80,15 @@
 		reverse_proxy http://127.0.0.1:8491
 	}
 
+	# Same-origin bounded stream repair (Dec 30, 2026 19% stall):
+	# overlay no-frame watchdog POSTs /fleet/repair; agent relaunches
+	# Sunshine/MoonlightWeb session, emulator untouched, capped.
+	@repair path /fleet/repair
+	handle @repair {
+		rewrite * /repair
+		reverse_proxy http://127.0.0.1:8491
+	}
+
 	# Overlay diagnostic beacon -> agent overlay-diag.log.
 	@diag path /fleet/diag
 	handle @diag {

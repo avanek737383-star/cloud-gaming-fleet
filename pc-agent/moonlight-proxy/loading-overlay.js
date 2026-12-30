@@ -8,7 +8,7 @@
   // autopair loops hammered mint. One overlay per page, period.
   if (window.__fleetLoadingOverlay) return;
   window.__fleetLoadingOverlay = true;
-  var OVERLAY_VERSION = "1.0.52";
+  var OVERLAY_VERSION = "1.0.53";
 
   // Android portrait + direct touch (Andrew live test Dec 17, 2026):
   // MoonlightWeb's device size is forced landscape, so the virtual
@@ -232,11 +232,18 @@
   // milestones: page load 0-20, pairing 20-30, launch lifecycle
   // 30-55, Android boot 55-85, video connect 85-99, 100 only on a
   // decoded frame. Phase text always names the current phase.
-  var displayPct = 0, pairingPhase = false, lastPaceAt = 0;
+  var displayPct = 0, pairingPhase = false, repairingPhase = false,
+      lastPaceAt = 0;
   var authChecked = false, authOk = false, authCheckedAt = 0;
-  function phaseTarget(stage, gatePercent, resourcePct, hasVideo) {
+  function phaseTarget(stage, gatePercent, resourcePct, hasVideo, authReady) {
     if (hasVideo) return 100;
     var load = Math.min(20, Math.round((resourcePct || 0) * 0.2));
+    // Dec 30, 2026 19% park: auth was fine and the host was ready,
+    // but gateStage stayed empty (readiness reported idle), so the
+    // target never left the load phase. Auth confirmed + gate
+    // checked with no gate holding = video connecting (~92),
+    // never a load-phase park.
+    if (!stage && authReady) return 92;
     if (!stage) return pairingPhase ? Math.max(load, 25) : load;
     var lifecycle = { "stopping-previous": 35, cooldown: 42,
                       launching: 50, "window-wait": 55 };
@@ -267,17 +274,22 @@
     var rise = Math.max(0, Math.floor((elapsedMs || 0) / 150));
     return Math.min(target, display + rise);
   }
+  function authReadyNoGate() {
+    return authOk && gateChecked && !gate && !gateError;
+  }
   function phaseText() {
+    if (repairingPhase) return "Repairing stream session";
     if (pairingPhase) return "Pairing this device";
     if (gate && STAGE_TEXT[gateStage]) return STAGE_TEXT[gateStage];
     if (gateStage === "ready") return "Connecting video";
+    if (authReadyNoGate()) return "Connecting video";
     if (streamReady) return "Connecting video";
     return "Loading stream";
   }
   function render() {
     if (!overlay || done) return;
     var target = phaseTarget(gate ? gateStage : (gateStage === "ready" ? "ready" : null),
-                             gatePct, pct, false);
+                             gatePct, pct, false, authReadyNoGate());
     var now = Date.now();
     displayPct = paceStep(displayPct, target,
                           lastPaceAt ? now - lastPaceAt : 150);
@@ -887,6 +899,7 @@
                        phaseTarget: phaseTarget, paceStep: paceStep,
                        presetDecision: presetDecision,
                        dynamicSize: dynamicSize,
+                       repairDecision: repairDecision,
                        reconnectDecision: reconnectDecision };
   }
   // Reattach after screen-off/background (Andrew Dec 29, 2026
@@ -994,6 +1007,10 @@
           pinVisible: pinPageVisible(), gateStage: gateStage,
           autopairWhy: autopairWhy, attempts: autopairAttempts,
           pct: displayPct,
+          noFrameMs: (typeof authReadySince !== "undefined" &&
+                      authReadySince) ? Date.now() - authReadySince : 0,
+          repairAttempts: (storeGet("fleet-repair-state") || {})
+            .count || 0,
           ua: (navigator.userAgent || "").slice(0, 80) }) })
         .catch(function () {});
     } catch (e) {}
@@ -1042,6 +1059,82 @@
       lastAspect = aspect;
     }, 600);
   });
+
+
+  // --- bounded no-frame repair (v1.0.53, Dec 30, 2026 19% stall) ---
+  // Auth fine + host ready + MoonlightWeb booted, but video 0x0 and
+  // no frame ever: reloading alone cannot unwedge the Sunshine/MW
+  // session. After 12 s in that exact state, POST the agent's
+  // bounded /repair (relaunches Sunshine/MW, emulator untouched),
+  // then reload into the fresh session. Cap 2 per 10 min persisted
+  // across reloads; then a truthful manual Retry, never a loop.
+  var REPAIR_CAP = 2, REPAIR_WINDOW_MS = 10 * 60 * 1000,
+      NO_FRAME_MS = 12000;
+  function repairDecision(state, now) {
+    if (!state || now - (state.at || 0) > REPAIR_WINDOW_MS)
+      return { action: "repair", count: 1 };
+    if ((state.count || 0) >= REPAIR_CAP)
+      return { action: "manual", count: state.count };
+    return { action: "repair", count: (state.count || 0) + 1 };
+  }
+  var authReadySince = 0, repairInFlight = false;
+  function showRepairRetry() {
+    if (!overlay || overlay.querySelector("#fleet-retry-repair")) return;
+    var btn = document.createElement("button");
+    btn.id = "fleet-retry-repair";
+    btn.textContent = "Retry stream";
+    btn.style.cssText = "padding:10px 18px;border-radius:999px;border:0;" +
+      "background:#7c3aed;color:#fff;font-size:15px;font-weight:600";
+    btn.onclick = function () {
+      storeDel("fleet-repair-state");
+      reloadWithFleet(fleetSystem || "android");
+    };
+    overlay.appendChild(btn);
+  }
+  function checkNoFrameRepair() {
+    if (done || repairInFlight || document.hidden) return;
+    if (!authReadyNoGate() || streamReady || frameLive()) {
+      authReadySince = 0;
+      return;
+    }
+    if (!authReadySince) { authReadySince = Date.now(); return; }
+    if (Date.now() - authReadySince < NO_FRAME_MS) return;
+    var decision = repairDecision(
+      storeGet("fleet-repair-state"), Date.now());
+    if (decision.action === "manual") {
+      authReadySince = Date.now();  // re-arm; manual button owns it
+      if (!gateError) {
+        gateError = "Video didn\u2019t arrive after stream repair " +
+          "\u2014 FREEHPGAMER may be asleep or hung. Tap Retry, " +
+          "or wake/check the PC.";
+        showRepairRetry();
+        render();
+      }
+      return;
+    }
+    storeSet("fleet-repair-state",
+             { count: decision.count, at: Date.now() });
+    repairInFlight = true;
+    repairingPhase = true;
+    diagBeacon("repair-no-frame");
+    render();
+    var reloaded = false;
+    function reloadFresh() {
+      if (reloaded) return;
+      reloaded = true;
+      reloadWithFleet(fleetSystem || "android");
+    }
+    // Same-origin via Caddy (/fleet/repair -> agent :8491), like
+    // autopair. Reload into the relaunched session whether the
+    // repair call itself answered or timed out (attempt counted).
+    fetch("/fleet/repair", { method: "POST", cache: "no-store",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ reason: "overlay-no-frame" }) })
+      .then(function () { setTimeout(reloadFresh, 800); })
+      .catch(function () { setTimeout(reloadFresh, 800); });
+    setTimeout(reloadFresh, 25000);
+  }
+  setInterval(checkNoFrameRepair, 1000);
 
   // --- post-reveal white/stall watchdog (v1.0.52) ---
   var lastLiveAt = Date.now(), hiddenAt = 0, reattachUntil = 0,

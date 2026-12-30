@@ -743,7 +743,7 @@ def test_mint_429_preserve_last_mint_v1045():
     assert "autopairRetryUntil" in overlay
     assert "autopairRetryUntil - now" in overlay
     assert open(os.path.join(ROOT, "VERSION"),
-                encoding="utf-8").read().strip() == "1.0.55"
+                encoding="utf-8").read().strip() == "1.0.56"
 
 
 

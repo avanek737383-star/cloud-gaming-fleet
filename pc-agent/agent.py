@@ -1384,7 +1384,18 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_GET(self):
-        if self.path == "/status":
+        if self.path == "/android-state":
+            # Lightweight mutual-exclusion probe (Andrew Dec 30):
+            # full /status scans GPU/Steam/displays and can time
+            # out under load, which blocked Windows VM start.
+            # This is one tasklist check; qemu is the truth.
+            qemu = proc_running("qemu-system-x86_64")
+            self._json({"ok": True, "running": STATE["running"],
+                        "qemu_running": qemu,
+                        "android_health": {
+                            "state": "running" if qemu else "off",
+                            "qemu_running": qemu}})
+        elif self.path == "/status":
             self._json(status())
         elif self.path == "/readiness":
             self._json(readiness())

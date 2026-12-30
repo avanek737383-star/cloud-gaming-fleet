@@ -64,6 +64,19 @@ and are copied to `Y:\CloudGaming\` on the PC.
 
 ## Version
 
+1.0.51 — Dec 29, 2026. Modern Android idle auto-stop: the
+emulator now shuts down 5 minutes after last activity. It never
+did before — no idle timer existed; the only 5-minute thing was
+monitor sleep restored at session end (display hold capped 6 h).
+Dec 29 it ran 2:12 PM into the night with no stream attached,
+holding gpu-busy.flag and pausing Folding@home. Activity = a live
+stream connection (MoonlightWeb :8080 / Sunshine RTSP :48010),
+gyro frames, launch, autopair, or overlay stream-ready; the agent
+watchdog checks every 15 s and stop()s cleanly (flag cleared,
+display sleep restored), logging to idle-stop.log. Agent restart
+grants a fresh 5-minute grace. Android only — local game play has
+no stream signal and must not be killed. /status exposes idle.
+
 1.0.50 — Dec 29, 2026. Stream WS origin fix + autopair gating:
 Andrew's 2:18-2:19 PM Safari retest (normal + Private) still
 looped mint-cooldown after the CHIPS fix, but log evidence shows

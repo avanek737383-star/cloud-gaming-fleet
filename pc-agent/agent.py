@@ -41,7 +41,20 @@ STATE_FILE = os.path.join(ROOT, "state.json")
 LAUNCH_LOCK = threading.Lock()
 LAUNCH_GEN = [0]  # newer launch supersedes an in-flight lifecycle
 STATE = {"running": None, "since": None, "gyro_clients": 0, "gyro_packets": 0,
-         "recovery": {"state": "idle", "detail": None, "at": None, "attempts": 0}}
+         "recovery": {"state": "idle", "detail": None, "at": None, "attempts": 0},
+         "last_activity": None, "last_activity_reason": None,
+         "idle_stop": None}
+# Idle auto-stop (Andrew Dec 29, 2026): the Modern Android emulator
+# must shut down 5 minutes after last activity. It never did before
+# v1.0.51 -- no idle timer existed at all; the only 5-minute thing
+# was the monitor sleep restored at session end, and the display
+# hold capped at 6 h. Dec 29 the emulator ran 2:12 PM -> night with
+# no stream attached, holding gpu-busy.flag and pausing Folding@home.
+IDLE_STOP_SECONDS = 300
+IDLE_STOP_SYSTEMS = ("android",)
+# Established TCP to either port = a live stream: 8080 is the
+# MoonlightWeb browser WebSocket, 48010 is Sunshine RTSP.
+STREAM_PORTS = (8080, 48010)
 
 LAUNCH = {
     "dolphin": {"exe": r"C:\Users\Owner\Desktop\Dolphin-x64\Dolphin.exe",
@@ -227,6 +240,7 @@ _AUTOPAIR_LOCK = threading.Lock()
 _AUTOPAIR_TIMES = []
 
 def autopair_pin():
+    note_activity("autopair")
     now = time.time()
     with _AUTOPAIR_LOCK:
         _AUTOPAIR_TIMES[:] = [t for t in _AUTOPAIR_TIMES if now - t < 60]
@@ -541,6 +555,80 @@ def session_watchdog():
 
 
 
+def note_activity(reason):
+    STATE["last_activity"] = time.time()
+    STATE["last_activity_reason"] = reason
+
+
+def stream_client_connected(netstat_text=None):
+    """True when a Moonlight stream is actually attached.
+
+    An active session always holds an established TCP connection to
+    MoonlightWeb (:8080, the browser WebSocket) and/or Sunshine RTSP
+    (:48010). No connection = nobody is watching, however long the
+    emulator process has been alive."""
+    if netstat_text is None:
+        try:
+            netstat_text = subprocess.run(
+                ["netstat", "-ano"], capture_output=True, text=True,
+                timeout=10).stdout
+        except Exception:
+            return False
+    for line in netstat_text.splitlines():
+        parts = line.split()
+        if len(parts) < 4 or parts[0] != "TCP" or parts[3] != "ESTABLISHED":
+            continue
+        local = parts[1].rsplit(":", 1)[-1]
+        if local.isdigit() and int(local) in STREAM_PORTS:
+            return True
+    return False
+
+
+def idle_decision(running, last_activity, now, stream_connected):
+    """Pure decision for tests: 'activity' | 'stop' | 'wait'."""
+    if not running or running.split("/")[0] not in IDLE_STOP_SYSTEMS:
+        return "wait"
+    if stream_connected:
+        return "activity"
+    if last_activity is None:
+        return "wait"
+    if now - last_activity >= IDLE_STOP_SECONDS:
+        return "stop"
+    return "wait"
+
+
+def idle_watchdog():
+    while True:
+        try:
+            running = STATE["running"]
+            if running and running.split("/")[0] in IDLE_STOP_SYSTEMS:
+                decision = idle_decision(
+                    running, STATE["last_activity"], time.time(),
+                    stream_client_connected())
+                if decision == "activity":
+                    note_activity("stream-connected")
+                elif decision == "stop":
+                    idle_for = int(time.time() - STATE["last_activity"])
+                    result = stop()
+                    STATE["idle_stop"] = {
+                        "at": time.time(), "system": running,
+                        "idle_for_s": idle_for, "result": result}
+                    try:
+                        with open(os.path.join(ROOT, "idle-stop.log"),
+                                  "a", encoding="utf-8") as fh:
+                            fh.write("%s idle-stop %s after %ds idle "
+                                     "(last activity: %s) -> %s\n" % (
+                                         time.strftime("%Y-%m-%d %H:%M:%S"),
+                                         running, idle_for,
+                                         STATE["last_activity_reason"],
+                                         json.dumps(result)))
+                    except OSError:
+                        pass
+        except Exception:
+            pass
+        time.sleep(15)
+
+
 # Android truthful health (Andrew Dec 29, 2026): the emulator/AVD
 # live on Y:, a USB Sabrent SSD. If that SSD is unplugged, or the
 # guest restored a frozen snapshot and never finished booting
@@ -616,6 +704,12 @@ def status():
             "running": STATE["running"], "since": STATE["since"],
             "gpu_flag": os.path.exists(GPU_FLAG),
             "gyro_clients": STATE["gyro_clients"], "gyro_packets": STATE["gyro_packets"],
+            "idle": {"timeout_s": IDLE_STOP_SECONDS,
+                     "last_activity": STATE["last_activity"],
+                     "last_activity_reason": STATE["last_activity_reason"],
+                     "idle_for_s": (int(time.time() - STATE["last_activity"])
+                                    if STATE["last_activity"] else None),
+                     "last_idle_stop": STATE["idle_stop"]},
             "steam_games": steam_games(), "stream_url": stream_url(),
             "virtual_display": virtual_display(),
             "readiness": readiness(), "recovery": STATE["recovery"],
@@ -647,6 +741,9 @@ def _load_state():
         if spec.get("proc") and proc_running(spec["proc"]):
             STATE["running"] = running
             STATE["since"] = data.get("since")
+            # Idle-stop grace: a restored session gets a full
+            # 5 minutes to reattach a stream after agent restart.
+            note_activity("agent-restart-grace")
 
 
 def kill_and_verify(names, timeout=15):
@@ -727,6 +824,7 @@ def launch(system_id, game_id, cold=False):
         LAUNCH_GEN[0] += 1
         gen = LAUNCH_GEN[0]
     launch_at = time.time()
+    note_activity("launch")
     write_readiness(system_id, game_id, "stopping-previous", 10, False,
                     at=launch_at)
     threading.Thread(target=_launch_lifecycle,
@@ -1044,6 +1142,8 @@ class Handler(BaseHTTPRequestHandler):
             # the page stalled. The overlay beacons its own state
             # here; bounded fields only, never credentials/PINs.
             try:
+                if body.get("streamReady"):
+                    note_activity("overlay-stream-ready")
                 keep = {k: body.get(k) for k in (
                     "ev", "ver", "system", "authOk", "done",
                     "streamReady", "mwBooted", "videoW", "videoH",
@@ -1075,6 +1175,7 @@ class Handler(BaseHTTPRequestHandler):
             frame = self._read_frame()
             if frame is None:
                 return
+            note_activity("gyro")
             try:
                 msg = json.loads(frame)
             except ValueError:
@@ -1122,5 +1223,6 @@ if __name__ == "__main__":
     DSU_BRIDGE = DSU()
     _load_state()
     threading.Thread(target=session_watchdog, daemon=True).start()
+    threading.Thread(target=idle_watchdog, daemon=True).start()
     print(f"cloud-gaming agent on 127.0.0.1:{PORT}, DSU udp/{DSU_PORT}", flush=True)
     ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()

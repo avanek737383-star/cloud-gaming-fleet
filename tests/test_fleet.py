@@ -738,7 +738,7 @@ def test_mint_429_preserve_last_mint_v1045():
     assert "autopairRetryUntil" in overlay
     assert "autopairRetryUntil - now" in overlay
     assert open(os.path.join(ROOT, "VERSION"),
-                encoding="utf-8").read().strip() == "1.0.50"
+                encoding="utf-8").read().strip() == "1.0.51"
 
 
 
@@ -761,3 +761,46 @@ def test_ws_origin_host_port_and_autopair_gating_v1050():
     agent_src = open(os.path.join(ROOT, "pc-agent", "agent.py"),
                      encoding="utf-8").read()
     assert '"autopairWhy", "attempts"' in agent_src
+
+
+def test_android_idle_stop_v1051():
+    # Dec 29, 2026: emulator ran 2:12 PM -> night, no stream,
+    # gpu-busy.flag held, Folding@home paused. No idle timer existed.
+    import agent
+    assert agent.IDLE_STOP_SECONDS == 300
+    now = 1_000_000.0
+    # No stream + 5 min since activity -> stop.
+    assert agent.idle_decision(
+        "android/android16", now - 300, now, False) == "stop"
+    assert agent.idle_decision(
+        "android/android16", now - 9999, now, False) == "stop"
+    # Still inside the window -> wait.
+    assert agent.idle_decision(
+        "android/android16", now - 299, now, False) == "wait"
+    # A live stream is activity however old the last note is.
+    assert agent.idle_decision(
+        "android/android16", now - 9999, now, True) == "activity"
+    # Other systems are not idle-stopped (local play has no stream).
+    assert agent.idle_decision(
+        "dolphin/mkwii", now - 9999, now, False) == "wait"
+    assert agent.idle_decision(None, now - 9999, now, False) == "wait"
+    # Stream detection parses netstat established rows only.
+    live = ("  TCP    100.64.20.50:8080  100.87.81.52:51000  "
+            "ESTABLISHED     27812\n")
+    listening = ("  TCP    0.0.0.0:8080  0.0.0.0:0  "
+                 "LISTENING       27812\n")
+    rtsp = ("  TCP    127.0.0.1:48010  127.0.0.1:52000  "
+            "ESTABLISHED     13416\n")
+    other = ("  TCP    100.64.20.50:22  100.70.18.116:45052  "
+             "ESTABLISHED     9960\n")
+    assert agent.stream_client_connected(live)
+    assert agent.stream_client_connected(rtsp)
+    assert not agent.stream_client_connected(listening)
+    assert not agent.stream_client_connected(other)
+    assert not agent.stream_client_connected("")
+    src = open(os.path.join(ROOT, "pc-agent", "agent.py"),
+               encoding="utf-8").read()
+    assert "threading.Thread(target=idle_watchdog" in src
+    assert 'note_activity("launch")' in src
+    assert 'note_activity("gyro")' in src
+    assert 'note_activity("agent-restart-grace")' in src

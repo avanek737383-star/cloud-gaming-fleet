@@ -8,7 +8,7 @@
   // autopair loops hammered mint. One overlay per page, period.
   if (window.__fleetLoadingOverlay) return;
   window.__fleetLoadingOverlay = true;
-  var OVERLAY_VERSION = "1.0.53";
+  var OVERLAY_VERSION = "1.0.54";
 
   // Android portrait + direct touch (Andrew live test Dec 17, 2026):
   // MoonlightWeb's device size is forced landscape, so the virtual
@@ -37,27 +37,37 @@
     return { height: 1178,
       width: Math.min(2800, Math.max(1200, even(1178 * vw / vh))) };
   }
-  function fleetSettingsFor(system, existing, viewport) {
+  function fleetSettingsFor(system, existing, viewport, opts) {
     var cur = existing || {};
     var next = {};
     for (var k in cur) next[k] = cur[k];
     if (system === "android") {
-      next.touch_screen = true;
+      // Direct touch is for a finger on glass. On Andrew's Mac the
+      // same preset made mouse drags grabby/poor (Dec 30, 2026:
+      // widget rearranging fought him); a fine pointer gets normal
+      // absolute mouse input into the emulator window instead.
+      var coarse = !opts || opts.coarsePointer !== false;
+      next.touch_screen = coarse;
       next.stream_resolution = "custom";
       var dyn = dynamicSize(viewport && viewport.width,
                             viewport && viewport.height);
-      next.stream_custom_width = dyn.width;
-      // Hysteresis: Safari chrome show/hide nudges innerHeight a
-      // few px between loads; treating that as a settings change
-      // fed the preset-reload loop. Keep the stored height when
-      // the new one is within 32 px.
-      next.stream_custom_height =
-        (cur.stream_custom_height &&
-         Math.abs(cur.stream_custom_height - dyn.height) <= 32)
+      // Hysteresis in BOTH orientations: Safari chrome / Aero window
+      // nudges must not feed the preset-reload loop, but a real
+      // portrait<->landscape flip or >3% aspect change re-presets so
+      // Android itself rotates and fills the new window shape.
+      var curAspect = (cur.stream_custom_width && cur.stream_custom_height)
+        ? cur.stream_custom_width / cur.stream_custom_height : 0;
+      var dynAspect = dyn.width / dyn.height;
+      var keepDims = curAspect &&
+        ((curAspect >= 1) === (dynAspect >= 1)) &&
+        Math.abs(curAspect - dynAspect) / dynAspect <= 0.03;
+      next.stream_custom_width = keepDims
+        ? cur.stream_custom_width : dyn.width;
+      next.stream_custom_height = keepDims
         ? cur.stream_custom_height : dyn.height;
       next.others_off = true;
       next.touch_pad_mode = "never";
-      next.touch_sensitivity = 0.7;
+      next.touch_sensitivity = coarse ? 0.7 : 1;
       // Native portrait, no upscale blur (Andrew Dec 17, 2026):
       // custom 1178x2556 is exact on VD; named fps+size exempt
       // pixel-budget downscale; high bitrate, enhancement off.
@@ -66,8 +76,14 @@
       next.stream_bitrate_auto = false;
       next.video_enhancement = "off";
       next.power_save = false;
-      next.hide_fs_handle = false;
-      next.fullscreen_on_start = true;
+      // Embedded in Aero (iPhone especially): the app area between
+      // the Recents/Home navbar and under the iOS clock IS the
+      // fullscreen area. MoonlightWeb true-fullscreen would escape
+      // that shell and cover the navbar/clock, so only a top-level
+      // stream page auto-fullscreens.
+      var embedded = !!(opts && opts.embedded);
+      next.hide_fs_handle = embedded;
+      next.fullscreen_on_start = !embedded;
       next.fleet_managed_system = "android";
     } else if (cur.fleet_managed_system === "android") {
       next.touch_screen = false;
@@ -86,8 +102,18 @@
     try {
       var raw = localStorage.getItem("mw-streaming-settings");
       var cur = raw ? JSON.parse(raw) : {};
+      var coarse = true;
+      try {
+        coarse = !window.matchMedia ||
+          window.matchMedia("(pointer: coarse)").matches;
+      } catch (e) {}
+      var embedded = false;
+      try { embedded = window.self !== window.top; } catch (e) {
+        embedded = true;
+      }
       var next = fleetSettingsFor(system, cur,
-        { width: window.innerWidth, height: window.innerHeight });
+        { width: window.innerWidth, height: window.innerHeight },
+        { coarsePointer: coarse, embedded: embedded });
       if (!next) return false;
       localStorage.setItem("mw-streaming-settings", JSON.stringify(next));
       return true;
@@ -139,13 +165,17 @@
     } catch (e) {}
     location.reload();
   }
-  var fleetSystem = null, urlPresetCount = 0;
+  var fleetSystem = null, urlPresetCount = 0, fleetDisplay = null;
   try {
     var fm = /[#&]fleet=([a-z-]+)/.exec(location.hash || "");
     if (fm) fleetSystem = fm[1];
     var pm = /[#&]preset=(\d+)/.exec(location.hash || "");
     if (pm) urlPresetCount = parseInt(pm[1], 10) || 0;
+    var dm = /[#&]display=([a-z-]+)/.exec(location.hash || "");
+    if (dm) fleetDisplay = dm[1];
   } catch (e) {}
+  if (fleetDisplay) storeSet("fleet-display", fleetDisplay);
+  else fleetDisplay = storeGet("fleet-display");
   if (!fleetSystem) {
     // Hash stripped by the app: restore the launch system if fresh.
     var lastSys = storeGet("fleet-last-system");
@@ -164,7 +194,9 @@
   // horizontal, jittery shade. Patched StreamViewTouch reads this
   // flag and sends a real press-drag-release instead (1:1 finger).
   try {
-    if (fleetSystem === "android")
+    var coarsePointer = !window.matchMedia ||
+      window.matchMedia("(pointer: coarse)").matches;
+    if (fleetSystem === "android" && coarsePointer)
       localStorage.setItem("fleet-android-drag", "1");
     else if (fleetSystem)
       localStorage.removeItem("fleet-android-drag");
@@ -205,13 +237,16 @@
   // still null (= "no gate") while the fetch was in flight — hard
   // refresh could not fix it. gateChecked stays false until the
   // first answer (or repeated failures) so maybeFinish waits.
-  var gateChecked = false, gateFailures = 0, idleStreak = 0;
+  var gateChecked = false, gateFailures = 0, idleStreak = 0,
+      stoppedStreak = 0, stoppedShown = false, lastProgressPost = 0;
   // Input confinement (Andrew, Dec 16, 2026): in a game/Android
   // session, interaction ONLY with the game/phone — no desktop,
   // Start menu, or taskbar. Client layer: desktop-shortcut keys
   // blocked; Android clicks outside the phone rect ignored. Host
   // layer (focus-guard/arrange): foreground + taskbar + ClipCursor.
-  var confineSystem = null, phoneRect = null;
+  var confineSystem = (fleetSystem === "android") ? "android" : null,
+      phoneRect = (fleetSystem === "android" && fleetDisplay === "vd")
+        ? { x: 0, y: 0, w: 1, h: 1 } : null;
   var CONFINED = { android: 1, "android-legacy": 1, cemu: 1,
                    dolphin: 1, azahar: 1 };
   var STAGE_TEXT = {
@@ -221,7 +256,9 @@
     starting: "Starting Android",
     "emulator-running": "Emulator running", "window-found": "Phone window open",
     "clutter-hidden": "Clearing the desktop", "centered-focused": "Centering the phone",
-    "adb-connected": "Android booting", "boot-completed": "Almost ready"
+    "adb-connected": "Android booting", "boot-completed": "Almost ready",
+    "window-missing": "Finding the phone window",
+    stopped: "Android stopped"
   };
 
   // Percent pacing (Andrew Dec 17, 2026): percent loaded to 95
@@ -275,7 +312,12 @@
     return Math.min(target, display + rise);
   }
   function authReadyNoGate() {
-    return authOk && gateChecked && !gate && !gateError;
+    // Dec 30, 2026 Mac loop: readiness fetch failures were treated
+    // as "no gate" while Android was still booting, so no-frame
+    // repair restarted Sunshine twice and the percent restarted
+    // 19 -> 92 -> 11 -> 86. Only an explicit ready stage counts.
+    return authOk && gateChecked && gateStage === "ready" &&
+      !gate && !gateError;
   }
   function phaseText() {
     if (repairingPhase) return "Repairing stream session";
@@ -283,6 +325,8 @@
     if (gate && STAGE_TEXT[gateStage]) return STAGE_TEXT[gateStage];
     if (gateStage === "ready") return "Connecting video";
     if (authReadyNoGate()) return "Connecting video";
+    if (fleetSystem === "android" && !gateChecked)
+      return "Checking Android";
     if (streamReady) return "Connecting video";
     return "Loading stream";
   }
@@ -305,17 +349,31 @@
     }
     label.textContent = phaseText() + "\u2026 " + displayPct + "%";
     bar.style.width = displayPct + "%";
+    // Parent watchdog coordination: progress is proof of life, so
+    // the Modern Android page must not fire its own repair while
+    // boot/connect is visibly advancing here.
+    if (now - lastProgressPost > 4000) {
+      lastProgressPost = now;
+      try { window.parent.postMessage(
+        { fleet: "progress", pct: displayPct, stage: gateStage,
+          phase: phaseText() }, "*"); } catch (e) {}
+    }
   }
   function pollGate() {
     gateCheckedAt = Date.now();
-    fetch("https://freehpgamer.taile72a68.ts.net:8491/readiness",
-          { cache: "no-store" })
+    // Same-origin via Caddy (/fleet/readiness -> agent :8491), like
+    // autopair/repair/diag. The cross-host :8491 fetch failed from
+    // Andrew's Mac Safari on Dec 30, 2026, so gate/confinement state
+    // never arrived: repair fired during boot and clicks outside
+    // the phone reached Teams/the host desktop.
+    fetch("/fleet/readiness", { cache: "no-store" })
       .then(function (r) { return r.json(); })
       .then(function (d) {
         gateChecked = true;
         gateFailures = 0;
         var age = Date.now() / 1000 - (d.at || 0);
-        confineSystem = (d.system && CONFINED[d.system]) ? d.system : null;
+        confineSystem = (d.system && CONFINED[d.system]) ? d.system
+          : (fleetSystem === "android" ? "android" : null);
         if (d.system && d.system !== fleetSystem) {
           // Direct resume (no hub hash): settings were read at page
           // load, so preset for the live system and reload -- capped.
@@ -347,30 +405,66 @@
             showRetryPairing();
           }
         }
-        phoneRect = (d.system === "android" && d.rect) ? d.rect : null;
+        if (d.system === "android" && d.rect) phoneRect = d.rect;
+        else if (fleetSystem === "android" && fleetDisplay === "vd")
+          phoneRect = { x: 0, y: 0, w: 1, h: 1 };
+        else if (d.system !== "android") phoneRect = null;
+        var androidStopped = fleetSystem === "android" &&
+          (!d.system || d.stage === "stopped" ||
+           d.stage === "window-missing" || d.stage === "error");
+        if (done && androidStopped) {
+          // Emulator died / idle-stopped / window vanished after
+          // reveal: cover the host desktop immediately (Dec 30,
+          // 2026 Teams screenshot) instead of leaving a live remote
+          // Windows session where Android used to be.
+          stoppedStreak += 1;
+          if (stoppedStreak >= 2) showAndroidStopped(d);
+          return;
+        }
+        stoppedStreak = 0;
         if (d.system && !d.ready && age < 360) {
           gate = d;
           gatePct = Math.max(gatePct, Math.min(d.percent || 0, 95));
           gateStage = d.stage || "";
-          if (d.error) { gateError = d.error; showAnyway(); }
+          if (d.error) {
+            gateError = d.error;
+            if (fleetSystem === "android") showGateRetry();
+            else showAnyway();
+          }
+        } else if (!d.system && fleetSystem === "android") {
+          idleStreak += 1;
+          if (idleStreak >= 2) {
+            gate = d; gateStage = "stopped";
+            gateError = "Android stopped — tap Retry to launch it again.";
+            showGateRetry();
+          }
         } else if (gate && !d.system) {
-          // Transient idle (readiness file mid-replace) must not
-          // lift the curtain mid-launch: require confirmation.
           idleStreak += 1;
           if (idleStreak >= 2) { gate = null; maybeFinish(); }
         } else {
           idleStreak = 0; gate = null;
-          if (d.ready && d.system) gateStage = "ready";
+          if (d.ready && d.system) {
+            gateStage = "ready";
+            if (!gateError || /Checking Android/.test(gateError))
+              gateError = null;
+            applyPhoneCrop();
+          }
           maybeFinish();
         }
         render();
       })
       .catch(function () {
-        // Agent unreachable: retry — a launch came through the
-        // agent, so this is transient. Only after repeated
-        // failures fall back to stream-only so desktop streaming
-        // is never blocked forever.
         gateFailures += 1;
+        if (fleetSystem === "android") {
+          // Never guess "no gate" for Android: unknown readiness
+          // means curtain stays, no repair, no host reveal.
+          if (gateFailures >= 8 && !done) {
+            gateError = "Couldn\u2019t check Android on FREEHPGAMER — " +
+              "tap Retry, or wake/check the PC.";
+            showGateRetry(); render();
+          }
+          return;
+        }
         if (gateFailures >= 8) { gateChecked = true; maybeFinish(); }
       });
   }
@@ -385,10 +479,27 @@
     overlay.appendChild(btn);
     render();
   }
+  function showGateRetry() {
+    if (!overlay || overlay.querySelector("#fleet-retry-gate")) return;
+    var btn = document.createElement("button");
+    btn.id = "fleet-retry-gate";
+    btn.textContent = "Retry Android";
+    btn.style.cssText = "padding:10px 18px;border-radius:999px;border:0;" +
+      "background:#7c3aed;color:#fff;font-size:15px;font-weight:600";
+    btn.onclick = function () {
+      try { window.parent.postMessage(
+        { fleet: "android-stopped" }, "*"); } catch (e) {}
+      // Top-level fallback: reload re-runs launch/resume checks.
+      setTimeout(function () { location.reload(); }, 600);
+    };
+    overlay.appendChild(btn);
+  }
   function maybeFinish() {
-    // PIN page must never be revealed (Andrew Dec 17 Mac Safari):
-    // curtain lifts only once auth is confirmed (or a real video
-    // frame is decoding, which implies auth already passed).
+    // PIN page / host desktop must never be revealed: curtain lifts
+    // only on auth + explicit ready + a real frame + a known phone
+    // rect (VD full-frame counts) so confinement/crop are armed.
+    if (fleetSystem === "android" &&
+        (gateStage !== "ready" || !phoneRect)) return;
     if (streamReady && gateChecked && !gate && !gateError &&
         authOk && frameLive()) finish();
   }
@@ -884,6 +995,55 @@
     return fx >= rect.x && fx <= rect.x + rect.w &&
            fy >= rect.y && fy <= rect.y + rect.h;
   }
+  // Phone-only crop (fallback when VD is unavailable and Sunshine
+  // captures physical Display 1): scale/translate the whole canvas
+  // area so only the emulator rect is visible, centered, whole
+  // phone contained. Transforming the canvas AREA (not just video)
+  // keeps MoonlightWeb's own pointer mapping proportional: its
+  // getBoundingClientRect sees the transformed area, so a tap on
+  // the visible phone maps to that same fraction of the capture.
+  function phoneCropTransform(viewport, media, rect) {
+    if (!viewport || !media || !rect || !media.width || !media.height ||
+        !rect.w || !rect.h) return null;
+    var phoneW = media.width * rect.w, phoneH = media.height * rect.h;
+    var scale = Math.min(viewport.width / phoneW,
+                         viewport.height / phoneH);
+    if (!isFinite(scale) || scale <= 0) return null;
+    var cx = media.left + media.width * (rect.x + rect.w / 2);
+    var cy = media.top + media.height * (rect.y + rect.h / 2);
+    return { scale: scale,
+             tx: viewport.width / 2 - cx * scale,
+             ty: viewport.height / 2 - cy * scale };
+  }
+  var cropSignature = "";
+  function applyPhoneCrop() {
+    if (fleetSystem !== "android" || !phoneRect || !document.querySelector)
+      return;
+    var area = document.querySelector(".stream-canvas-area");
+    var el = document.querySelector("video") ||
+             document.querySelector("canvas.stream-canvas,canvas");
+    if (!area || !el) return;
+    var sig = [window.innerWidth, window.innerHeight,
+               phoneRect.x, phoneRect.y, phoneRect.w, phoneRect.h,
+               el.videoWidth || el.width || 0,
+               el.videoHeight || el.height || 0].join("|");
+    if (sig === cropSignature) return;
+    // Measure untransformed, then apply (feedback loop otherwise).
+    area.style.transform = "";
+    area.style.transformOrigin = "0 0";
+    var media = mediaRectOf(el);
+    var t = phoneCropTransform(
+      { width: window.innerWidth, height: window.innerHeight },
+      media, phoneRect);
+    if (!t || (Math.abs(t.scale - 1) < 0.02 &&
+               Math.abs(t.tx) < 2 && Math.abs(t.ty) < 2)) {
+      cropSignature = sig;
+      return;
+    }
+    area.style.transform = "translate(" + t.tx + "px," + t.ty +
+      "px) scale(" + t.scale + ")";
+    cropSignature = sig;
+  }
   function isDesktopShortcut(e) {
     if (e.metaKey || e.key === "Meta" || e.key === "OS") return true;
     if (e.altKey && (e.key === "Tab" || e.key === "F4")) return true;
@@ -900,6 +1060,8 @@
                        presetDecision: presetDecision,
                        dynamicSize: dynamicSize,
                        repairDecision: repairDecision,
+                       phoneCropTransform: phoneCropTransform,
+                       resizeDecision: resizeDecision,
                        reconnectDecision: reconnectDecision };
   }
   // Reattach after screen-off/background (Andrew Dec 29, 2026
@@ -922,10 +1084,13 @@
            document.querySelector("canvas");
   }
   function confinePointer(e) {
-    if (!confineSystem || confineSystem !== "android" || !phoneRect) return;
+    if (!confineSystem || confineSystem !== "android") return;
     if (e.target && e.target.closest &&
-        e.target.closest("button,header,a,input,select,#fleet-loading"))
-      return;  // MoonlightWeb's own UI stays usable
+        e.target.closest("button,header,a,input,select,#fleet-loading,#fleet-reconnect,#fleet-controls"))
+      return;  // overlay/MoonlightWeb controls stay usable
+    if (!phoneRect || stoppedShown) {
+      e.preventDefault(); e.stopPropagation(); return;
+    }
     var media = mediaRectOf(streamEl());
     var x = e.clientX, y = e.clientY;
     if (e.touches && e.touches[0]) { x = e.touches[0].clientX; y = e.touches[0].clientY; }
@@ -1005,6 +1170,8 @@
           videoW: v ? v.videoWidth : 0, videoH: v ? v.videoHeight : 0,
           readyState: v ? v.readyState : -1,
           pinVisible: pinPageVisible(), gateStage: gateStage,
+          gateFailures: gateFailures, display: fleetDisplay,
+          rect: phoneRect,
           autopairWhy: autopairWhy, attempts: autopairAttempts,
           pct: displayPct,
           noFrameMs: (typeof authReadySince !== "undefined" &&
@@ -1017,8 +1184,13 @@
   }
   diagBeacon("load");
   var diagTimer = setInterval(function () {
-    diagBeacon("tick");
-    if (done) clearInterval(diagTimer);
+    // Heartbeat after reveal too (Dec 30, 2026 idle-stop killed the
+    // emulator mid-use at 2:44 PM): diag used to stop at done, and
+    // the agent's stream-port guess (8080) never matched the real
+    // Caddy/MoonlightWeb session, so an actively watched stream
+    // looked idle for 5 minutes. A live frame every 20 s is proof.
+    if (done && !frameLive()) return;
+    diagBeacon(done ? "heartbeat" : "tick");
   }, 10000);
   var watcher = setInterval(function () {
     build();
@@ -1026,6 +1198,7 @@
     if (checkRefusal()) return;
     if (ready()) streamReady = true;
     if (Date.now() - gateCheckedAt > (done ? 2000 : 1000)) pollGate();
+    if (gateStage === "ready") applyPhoneCrop();
     maybeFinish();
     if (done) showFleetControls();
     render();
@@ -1040,24 +1213,35 @@
   setTimeout(function () {
     if (!done && gate && !gateError) {
       gateError = "Android is taking longer than 4 minutes to boot. " +
-        "Check FREEHPGAMER, or show the stream anyway.";
-      showAnyway();
+        "Check FREEHPGAMER, then tap Retry.";
+      showGateRetry();
     }
   }, 260000);
   // Rotation/resize (Andrew Dec 17): if the viewport aspect flips
   // (phone rotated), re-preset the dynamic size and reload once so
   // the virtual display re-attaches at the new aspect; arrange
   // guard then re-fills + re-sizes Android to match.
+  function resizeDecision(lastAspect, aspect) {
+    if (!lastAspect || !aspect) return false;
+    if ((lastAspect >= 1) !== (aspect >= 1)) return true;
+    return Math.abs(aspect - lastAspect) / lastAspect > 0.10;
+  }
   var lastAspect = (window.innerWidth || 390) / (window.innerHeight || 700), resizeTimer = null;
   if (window.addEventListener) window.addEventListener("resize", function () {
     if (fleetSystem !== "android") return;
+    cropSignature = "";
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(function () {
       var aspect = window.innerWidth / window.innerHeight;
-      if (Math.abs(aspect - lastAspect) / lastAspect > 0.25 &&
+      // Dynamic orientation (Andrew Dec 30, 2026): Aero window
+      // landscape -> Android landscape; portrait -> portrait.
+      // Debounced so dragging a window edge reloads once, after
+      // the drag settles, not per intermediate size.
+      if (resizeDecision(lastAspect, aspect) &&
           applyFleetSettings("android")) reloadWithFleet("android");
+      else applyPhoneCrop();
       lastAspect = aspect;
-    }, 600);
+    }, 800);
   });
 
 
@@ -1069,7 +1253,7 @@
   // then reload into the fresh session. Cap 2 per 10 min persisted
   // across reloads; then a truthful manual Retry, never a loop.
   var REPAIR_CAP = 2, REPAIR_WINDOW_MS = 10 * 60 * 1000,
-      NO_FRAME_MS = 12000;
+      NO_FRAME_MS = 20000;
   function repairDecision(state, now) {
     if (!state || now - (state.at || 0) > REPAIR_WINDOW_MS)
       return { action: "repair", count: 1 };
@@ -1116,6 +1300,9 @@
              { count: decision.count, at: Date.now() });
     repairInFlight = true;
     repairingPhase = true;
+    try { window.parent.postMessage(
+      { fleet: "progress", pct: displayPct, stage: "repairing",
+        phase: "Repairing stream session" }, "*"); } catch (e) {}
     diagBeacon("repair-no-frame");
     render();
     var reloaded = false;
@@ -1162,7 +1349,10 @@
       btn.style.cssText = "padding:12px 22px;border-radius:999px;border:0;" +
         "background:#7c3aed;color:#fff;font-size:16px;font-weight:600";
       btn.onclick = function () {
-        storeDel("fleet-reconnect-state"); location.reload();
+        storeDel("fleet-reconnect-state");
+        try { window.parent.postMessage(
+          { fleet: "android-stopped" }, "*"); } catch (e) {}
+        setTimeout(function () { location.reload(); }, 600);
       };
       el.appendChild(btn);
     }
@@ -1203,8 +1393,20 @@
       lastLiveAt = Date.now();
     }
   });
+  function showAndroidStopped(d) {
+    if (stoppedShown) return;
+    stoppedShown = true;
+    diagBeacon("android-stopped");
+    try { window.parent.postMessage(
+      { fleet: "android-stopped",
+        stage: (d && d.stage) || "stopped" }, "*"); } catch (e) {}
+    reconnectCurtain(true);
+    var msg = document.querySelector("#fleet-reconnect div");
+    if (msg) msg.textContent = "Android stopped — the Windows " +
+      "desktop is covered. Tap Retry to launch Android again.";
+  }
   setInterval(function () {
-    if (!done || document.hidden || reconnecting) return;
+    if (!done || document.hidden || reconnecting || stoppedShown) return;
     if (frameLive()) { lastLiveAt = Date.now(); return; }
     var now = Date.now();
     if (reattachUntil && now > reattachUntil) {

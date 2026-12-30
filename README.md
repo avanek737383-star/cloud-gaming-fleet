@@ -64,6 +64,30 @@ and are copied to `Y:\CloudGaming\` on the PC.
 
 ## Version
 
+1.0.54 — Dec 30, 2026. Modern Android phone-only + dynamic
+orientation (Modern Android v1.0.4). Andrew's Mac test looped
+19% -> 92% -> 11% -> 86%, then exposed the full Windows desktop
+(Teams/widgets/taskbar) and let him use it. Root chain: overlay
+readiness was fetched cross-host from agent :8491 and never
+arrived in Mac Safari, so unknown readiness was treated as "no
+gate" during boot (repair restarted Sunshine twice), confinement
+rect never armed, Mac fell back to landscape Display 1 instead of
+the virtual display, idle-stop watched obsolete :8080 and killed
+the actively viewed emulator after ~5 min, and emulator death
+left the host stream live. Fixes: same-origin /fleet/readiness;
+unknown readiness fails closed (curtain stays, no repair, truthful
+Retry); repair only on explicit ready + 20 s no-frame, parent
+watchdog stands down on overlay progress; virtual display for all
+clients, portrait/landscape follows the Aero window (resize flip
+re-presets, arrange fills VD either orientation, Android wm size
++ short-side density sync); Display 1 fallback crops to the phone
+rect; fine-pointer mouse input on desktop, direct touch on
+iPhone/iPad; embedded stream never true-fullscreens over Aero's
+Recents/Home navbar or iOS clock; heartbeat + real stream ports
+(8492/443/48010) keep idle-stop honest; stopped/window-missing
+Android curtains the host and Retry relaunches Android; resume
+re-arms the arrange/confinement guard.
+
 1.0.53 — Dec 30, 2026. Android stream stall at 19% fixed
 (Modern Android v1.0.3). Root chain: qemu was up and
 boot_completed but orphaned — agent running/state.json null, so

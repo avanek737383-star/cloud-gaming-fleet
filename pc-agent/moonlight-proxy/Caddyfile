@@ -80,6 +80,16 @@
 		reverse_proxy http://127.0.0.1:8491
 	}
 
+	# Same-origin readiness (Dec 30, 2026 Mac host-desktop escape):
+	# overlay used to fetch agent :8491 cross-host; Mac Safari never
+	# delivered it, so the boot gate + phone confinement rect never
+	# armed, repair fired during boot, and clicks reached Teams.
+	@readiness path /fleet/readiness
+	handle @readiness {
+		rewrite * /readiness
+		reverse_proxy http://127.0.0.1:8491
+	}
+
 	# Same-origin bounded stream repair (Dec 30, 2026 19% stall):
 	# overlay no-frame watchdog POSTs /fleet/repair; agent relaunches
 	# Sunshine/MoonlightWeb session, emulator untouched, capped.

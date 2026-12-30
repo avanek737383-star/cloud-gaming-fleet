@@ -36,13 +36,16 @@ function Write-Ready($stage, $percent, $ready, $errorMsg, $rect) {
     if (-not $ready) { $script:pct = [math]::Min($script:pct, 95) }
     $obj = [ordered]@{
         system = 'android'; game = 'android16'; stage = $stage
-        percent = $(if ($ready) { 100 } else { $script:pct })
+        percent = $(if ($ready) { 100 } elseif ($stage -in @('stopped','window-missing')) { 0 } else { $script:pct })
         ready = [bool]$ready; error = $errorMsg
         at = $LaunchAt; updated = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
     }
     if ($rect) { $obj.rect = $rect }
     $tmp = "$readyPath.tmp"
-    ($obj | ConvertTo-Json -Compress) | Set-Content $tmp -Encoding UTF8
+    # No BOM: PS 5.1 Set-Content -Encoding UTF8 writes one, which
+    # broke readiness parsing on Dec 30, 2026.
+    [IO.File]::WriteAllText($tmp, ($obj | ConvertTo-Json -Compress),
+        (New-Object Text.UTF8Encoding($false)))
     # Atomic replace: Move-Item -Force deletes first, and a reader
     # in that window saw "idle/ready" mid-launch (Dec 16, 2026 sim).
     if (Test-Path $readyPath) {
@@ -163,6 +166,20 @@ function Hide-Clutter($windows) {
     return $hidden
 }
 
+function Get-CaptureScreen($emu) {
+    # Sunshine virtual display = the non-primary screen MoonlightWeb
+    # attaches at the client's window shape, portrait OR landscape
+    # (Andrew Dec 30, 2026: Aero window landscape -> Android itself
+    # landscape, phone-only; portrait -> portrait). No VD (fallback
+    # Display 1 capture) keeps the emulator's own screen and the
+    # overlay crops to the phone rect so no desktop shows.
+    $screens = [System.Windows.Forms.Screen]::AllScreens
+    $vd = $screens | Where-Object { -not $_.Primary } |
+        Select-Object -First 1
+    if ($vd) { return $vd }
+    if ($emu) { return [System.Windows.Forms.Screen]::FromHandle($emu.Hwnd) }
+    return [System.Windows.Forms.Screen]::PrimaryScreen
+}
 function Get-Topology {
     $screens = [System.Windows.Forms.Screen]::AllScreens
     $sig = ($screens | ForEach-Object {
@@ -170,7 +187,10 @@ function Get-Topology {
     $portrait = $screens |
         Where-Object { $_.Bounds.Height -gt $_.Bounds.Width } |
         Select-Object -First 1
-    return [pscustomobject]@{ Sig = $sig; Portrait = $portrait }
+    $capture = $screens | Where-Object { -not $_.Primary } |
+        Select-Object -First 1
+    return [pscustomobject]@{ Sig = $sig; Portrait = $portrait
+                              Capture = $capture }
 }
 
 function Get-RectFractions($arranged) {
@@ -212,23 +232,20 @@ function Center-Phone($emu, $windows) {
     # client's portrait shape for the stream — if a portrait screen
     # exists, the phone belongs centered on THAT capture, filling it.
     # No portrait screen (Mac/Display 1) keeps the emulator's screen.
-    $screen = [System.Windows.Forms.Screen]::AllScreens |
-        Where-Object { $_.Bounds.Height -gt $_.Bounds.Width } |
-        Select-Object -First 1
-    if (-not $screen) {
-        $screen = [System.Windows.Forms.Screen]::FromHandle($emu.Hwnd)
-    }
+    $screen = Get-CaptureScreen $emu
     $wa = $screen.WorkingArea
-    if ($wa.Height -gt $wa.Width) {
-        # Portrait capture (virtual display): Android screen fills
-        # 100%, no borders (Andrew benchmark Dec 17, 2026). Use full
-        # Bounds (not WorkingArea -- taskbar strip was wallpaper at
-        # bottom) and oversize the window ~4% so title bar / window
-        # borders sit OFF-capture; only Android pixels remain.
+    if (-not $screen.Primary) {
+        # Virtual-display capture, either orientation: Android fills
+        # 100%, no borders/desktop (Andrew Dec 17 + Dec 30, 2026).
+        # Full Bounds (not WorkingArea) + ~4% oversize so title bar
+        # / borders sit OFF-capture; only Android pixels remain.
         $wa = $screen.Bounds
         $h = [int]($wa.Height * 1.04)
         $w = [int]($wa.Width * 1.04)
     } else {
+        # Physical Display 1 fallback: portrait phone centered; the
+        # overlay crops the stream to this rect (black bars, never
+        # the host desktop/Teams).
         $h = $wa.Height
         $w = [int]($h * 1440 / 3120) + 56
     }
@@ -240,7 +257,7 @@ function Center-Phone($emu, $windows) {
     $r = New-Object FleetWin+RECT
     [void][FleetWin]::GetWindowRect($emu.Hwnd, [ref]$r)
     $actualW = $r.R - $r.L; $actualH = $r.B - $r.T
-    if ($wa.Height -gt $wa.Width -and $actualW -gt 0 -and
+    if (-not $screen.Primary -and $actualW -gt 0 -and
         ($actualW -lt $wa.Width * 0.9 -or $actualH -lt $wa.Height * 0.9)) {
         # Emulator enforced its own aspect and shrank: ask oversize
         # by the shrink ratio so the actual window fills the capture.
@@ -253,7 +270,7 @@ function Center-Phone($emu, $windows) {
             Start-Sleep -Milliseconds 400
             [void][FleetWin]::GetWindowRect($emu.Hwnd, [ref]$r)
             $actualW = $r.R - $r.L; $actualH = $r.B - $r.T
-            Log "portrait fill oversize x$([math]::Round($scale,2)) -> ${actualW}x${actualH}"
+            Log "capture fill oversize x$([math]::Round($scale,2)) -> ${actualW}x${actualH}"
         }
     }
     $x2 = $wa.X + [int](($wa.Width - $actualW) / 2)
@@ -288,7 +305,9 @@ function Sync-AndroidSize($bounds) {
     } else {
         $h = 1178; $w = Even (1178 * $aspect)
     }
-    $density = [int](560 * $w / 1440)
+    # Density from the SHORT side: width-based density would blow
+    # UI up in landscape (w ~2556 -> density ~994).
+    $density = [int](560 * [math]::Min($w, $h) / 1440)
     if ($density -lt 200) { $density = 200 }
     $out = Invoke-Adb "-s emulator-5554 shell wm size ${w}x${h}" 8000
     $out2 = Invoke-Adb "-s emulator-5554 shell wm density $density" 8000
@@ -355,9 +374,14 @@ while ((Get-Date) -lt $deadline) {
                 # ONLY with the phone — no desktop/Start/taskbar.
                 # Clip cursor to the phone rect, hide taskbar, keep
                 # the emulator foreground until superseded/stopped.
+                $script:guardStage = 'ready'
                 while ($true) {
-                    if (Superseded) { Restore-Confinement; exit 0 }
+                    # Superseded: the NEW guard owns confinement now;
+                    # restoring taskbar/cursor here would unconfine
+                    # the live session (Dec 30, 2026 desktop escape).
+                    if (Superseded) { Log 'superseded; leaving confinement to new guard'; exit 0 }
                     if (-not (Get-Process qemu-system-x86_64 -ErrorAction SilentlyContinue)) {
+                        Write-Ready 'stopped' 0 $false 'Android stopped — tap Retry to launch it again.'
                         Restore-Confinement; exit 0
                     }
                     $windows = Get-Windows
@@ -378,9 +402,9 @@ while ((Get-Date) -lt $deadline) {
                             $script:fillAttempts = 0; $script:offStreak = 0
                         }
                         $needsFill = $false
-                        if ($topo.Portrait) {
-                            Sync-AndroidSize $topo.Portrait.Bounds
-                            $pwa = $topo.Portrait.Bounds
+                        if ($topo.Capture) {
+                            Sync-AndroidSize $topo.Capture.Bounds
+                            $pwa = $topo.Capture.Bounds
                             $cx = $emu.L + $emu.W / 2; $cy = $emu.T + $emu.H / 2
                             if ($cx -lt $pwa.X -or $cx -gt $pwa.X + $pwa.Width -or
                                 $cy -lt $pwa.Y -or $cy -gt $pwa.Y + $pwa.Height -or
@@ -422,6 +446,20 @@ while ((Get-Date) -lt $deadline) {
                         $clip.R = $arranged.X + $arranged.W
                         $clip.B = $arranged.Y + $arranged.H
                         [void][FleetWin]::ClipCursor([ref]$clip)
+                        if ($script:guardStage -ne 'ready') {
+                            $script:guardStage = 'ready'
+                            Write-Ready 'ready' 100 $true $null (Get-RectFractions $arranged)
+                        }
+                    } else {
+                        # qemu alive, window gone: keep clutter/taskbar
+                        # hidden and tell the overlay to curtain the
+                        # host instead of revealing the desktop.
+                        [void](Hide-Clutter $windows)
+                        Set-Taskbar $false
+                        if ($script:guardStage -ne 'window-missing') {
+                            $script:guardStage = 'window-missing'
+                            Write-Ready 'window-missing' 0 $false 'Android window missing — tap Retry to launch it again.'
+                        }
                     }
                     Start-Sleep -Milliseconds 500
                 }

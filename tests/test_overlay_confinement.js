@@ -148,4 +148,47 @@ assert.deepStrictEqual(
   m.repairDecision({ count: 2, at: now - 11 * 60 * 1000 }, now),
   { action: "repair", count: 1 });
 console.log("repair cap ok");
+
+// Dec 30, 2026 Mac host-desktop escape / infinite loading:
+// fine-pointer desktop gets mouse input (not touch), embedded
+// Aero/iPhone shell never true-fullscreens over Recents/Home/clock,
+// orientation flip re-presets, small nudges do not.
+const mac = m.fleetSettingsFor("android", {},
+  { width: 1400, height: 800 },
+  { coarsePointer: false, embedded: true });
+assert.strictEqual(mac.touch_screen, false);
+assert.strictEqual(mac.touch_sensitivity, 1);
+assert.strictEqual(mac.fullscreen_on_start, false);
+assert.strictEqual(mac.hide_fs_handle, true);
+assert.ok(mac.stream_custom_width > mac.stream_custom_height);
+const iphone = m.fleetSettingsFor("android", {},
+  { width: 390, height: 700 },
+  { coarsePointer: true, embedded: true });
+assert.strictEqual(iphone.touch_screen, true);
+assert.strictEqual(iphone.fullscreen_on_start, false);
+assert.ok(iphone.stream_custom_height > iphone.stream_custom_width);
+const topLevel = m.fleetSettingsFor("android", {},
+  { width: 390, height: 700 },
+  { coarsePointer: true, embedded: false });
+assert.strictEqual(topLevel.fullscreen_on_start, true);
+assert.strictEqual(m.fleetSettingsFor("android", iphone,
+  { width: 395, height: 705 },
+  { coarsePointer: true, embedded: true }), null);
+const flipped = m.fleetSettingsFor("android", iphone,
+  { width: 700, height: 390 },
+  { coarsePointer: true, embedded: true });
+assert.ok(flipped.stream_custom_width > flipped.stream_custom_height);
+assert.strictEqual(m.resizeDecision(0.55, 1.8), true);
+assert.strictEqual(m.resizeDecision(0.55, 0.58), false);
+assert.strictEqual(m.resizeDecision(1.75, 1.4), true);
+// Phone-only crop: Display 1 fallback centers/scales only the
+// emulator rect; visible phone center maps to viewport center.
+const crop = m.phoneCropTransform(
+  { width: 1400, height: 800 }, media, phone);
+assert.ok(crop.scale > 0);
+const phoneCx = 550 + 436 / 2, phoneCy = 824 / 2;
+assert.ok(Math.abs(phoneCx * crop.scale + crop.tx - 700) < 1);
+assert.ok(Math.abs(phoneCy * crop.scale + crop.ty - 400) < 1);
+assert.ok(436 * crop.scale <= 1400 && 824 * crop.scale <= 800);
+console.log("phone-only dynamic orientation ok");
 process.exit(0);

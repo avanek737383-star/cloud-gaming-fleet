@@ -234,7 +234,7 @@ def test_modern_android_standalone():
                   encoding="utf-8").read()
     assert "8143" in server and "8531" in server
     assert open(os.path.join(ROOT, "modern-android", "VERSION"),
-                encoding="utf-8").read().strip() == "1.0.3"
+                encoding="utf-8").read().strip() == "1.0.4"
     caddy = open(os.path.join(ROOT, "pc-agent", "moonlight-proxy",
                               "Caddyfile"), encoding="utf-8").read()
     assert "taile72a68.ts.net:8531" in caddy
@@ -545,9 +545,9 @@ def test_android_portrait_direct_touch():
         ROOT, "pc-agent/moonlight-proxy/loading-overlay.js"),
         encoding="utf-8").read()
     assert "fleetSettingsFor" in overlay
-    assert "touch_screen = true" in overlay  # direct touch, no cursor
+    assert "next.touch_screen = coarse" in overlay  # direct touch, no cursor
     assert "dynamicSize" in overlay  # viewport-aspect stream size
-    assert "stream_custom_width = dyn.width" in overlay
+    assert "stream_custom_width" in overlay and "dyn.width" in overlay
     assert "object-fit:contain" in overlay  # no crop, status bar visible
     assert "right:10px" in overlay  # Gyro/Awake/X right-aligned
     assert "fleet-gyro-granted" in overlay  # in-stream gyro button
@@ -561,7 +561,7 @@ def test_android_portrait_direct_touch():
     arrange = open(os.path.join(ROOT, "pc-agent", "arrange-android.ps1"),
                    encoding="utf-8").read()
     assert "Get-Topology" in arrange and "needsFill" in arrange
-    assert "portrait fill oversize" in arrange
+    assert "capture fill oversize" in arrange
     assert "Sync-AndroidSize" in arrange and "wm size" in arrange
     assert "minimizedOnce" in arrange  # clutter minimized, log once
 
@@ -723,7 +723,7 @@ def test_same_site_stream_and_static_sync_v1044():
     overlay = open(os.path.join(
         ROOT, "pc-agent/moonlight-proxy/loading-overlay.js"),
         encoding="utf-8").read()
-    assert 'OVERLAY_VERSION = "1.0.53"' in overlay
+    assert 'OVERLAY_VERSION = "1.0.54"' in overlay
     assert "ver: OVERLAY_VERSION" in overlay
     assert "urlPresetCount >= PRESET_CAP" in overlay
 
@@ -743,7 +743,7 @@ def test_mint_429_preserve_last_mint_v1045():
     assert "autopairRetryUntil" in overlay
     assert "autopairRetryUntil - now" in overlay
     assert open(os.path.join(ROOT, "VERSION"),
-                encoding="utf-8").read().strip() == "1.0.53"
+                encoding="utf-8").read().strip() == "1.0.54"
 
 
 
@@ -841,7 +841,8 @@ def test_orphan_adoption_and_repair_v1053():
 
     with tempfile.TemporaryDirectory() as tmp:
         saved = {k: getattr(agent, k) for k in
-                 ("STATE_FILE", "READINESS", "GPU_FLAG", "ROOT")}
+                 ("STATE_FILE", "READINESS", "GPU_FLAG", "ROOT",
+                  "proc_running")}
         saved_state = dict(agent.STATE)
         saved_times = list(agent._REPAIR_TIMES)
         try:
@@ -849,6 +850,7 @@ def test_orphan_adoption_and_repair_v1053():
             agent.READINESS = os.path.join(tmp, "readiness.json")
             agent.GPU_FLAG = os.path.join(tmp, "gpu-busy.flag")
             agent.ROOT = tmp
+            agent.proc_running = lambda name: True
             agent.STATE.update(running=None, since=None, adopted=False,
                                last_activity=now - 1586,
                                last_activity_reason="autopair")
@@ -945,3 +947,69 @@ def test_orphan_adoption_and_repair_v1053():
     assert "repairThenReload" in parent and '"/repair"' in parent
     assert 'repairThenReload("parent-watchdog")' in parent
     assert 'repairThenReload("parent-manual-retry")' in parent
+
+
+def test_phone_only_dynamic_android_v1054():
+    # Dec 30, 2026 Mac test: readiness fetch failed cross-host,
+    # repair fired during boot, Display 1 desktop/Teams escaped,
+    # idle-stop killed the watched stream, emulator death left a
+    # live host session. Every layer now fails closed/phone-only.
+    import tempfile
+    import time as _time
+    import agent
+    for port in (8492, 443, 48010):
+        row = f"  TCP    100.64.20.50:{port}  100.87.81.52:51000  ESTABLISHED  1\n"
+        assert agent.stream_client_connected(row), port
+    # Stopped emulator never reports ready; repair refuses to claim
+    # a stream fix and tells the parent to relaunch Android.
+    saved = {k: getattr(agent, k) for k in
+             ("READINESS", "proc_running", "maybe_adopt_android",
+              "reconcile_readiness")}
+    saved_state = dict(agent.STATE)
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            agent.READINESS = os.path.join(tmp, "readiness.json")
+            json.dump({"system": "android", "game": "android16",
+                       "stage": "ready", "percent": 100, "ready": True,
+                       "at": _time.time(),
+                       "rect": {"x": 0, "y": 0, "w": 1, "h": 1}},
+                      open(agent.READINESS, "w"))
+            agent.proc_running = lambda name: False
+            agent.maybe_adopt_android = lambda *a, **k: False
+            agent.reconcile_readiness = lambda *a, **k: None
+            ready = agent.readiness()
+            assert ready["stage"] == "stopped" and not ready["ready"]
+            obj, code = agent.repair("test")
+            assert code == 409 and obj["android_stopped"]
+    finally:
+        for k, v in saved.items():
+            setattr(agent, k, v)
+        agent.STATE.clear()
+        agent.STATE.update(saved_state)
+    overlay = open(os.path.join(
+        ROOT, "pc-agent/moonlight-proxy/loading-overlay.js"),
+        encoding="utf-8").read()
+    assert 'fetch("/fleet/readiness"' in overlay
+    assert "freehpgamer.taile72a68.ts.net:8491/readiness" not in overlay
+    assert 'gateStage === "ready"' in overlay
+    assert "NO_FRAME_MS = 20000" in overlay
+    assert "showAndroidStopped" in overlay
+    assert "phoneCropTransform" in overlay
+    assert '"heartbeat"' in overlay
+    caddy = open(os.path.join(ROOT, "pc-agent", "moonlight-proxy",
+                              "Caddyfile"), encoding="utf-8").read()
+    assert "/fleet/readiness" in caddy
+    parent = open(os.path.join(ROOT, "modern-android", "index.html"),
+                  encoding="utf-8").read()
+    assert "displayMode = \"vd\"" in parent
+    assert "/iPhone|iPad/" not in parent
+    assert 'e.data.fleet === "progress"' in parent
+    assert 'e.data.fleet === "android-stopped"' in parent
+    arrange = open(os.path.join(ROOT, "pc-agent",
+                                "arrange-android.ps1"),
+                   encoding="utf-8").read()
+    assert "Get-CaptureScreen" in arrange
+    assert "Sync-AndroidSize $topo.Capture.Bounds" in arrange
+    assert "[math]::Min($w, $h)" in arrange
+    assert "'window-missing'" in arrange and "'stopped'" in arrange
+    assert "UTF8Encoding($false)" in arrange

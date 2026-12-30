@@ -54,9 +54,12 @@ STATE = {"running": None, "since": None, "gyro_clients": 0, "gyro_packets": 0,
 # no stream attached, holding gpu-busy.flag and pausing Folding@home.
 IDLE_STOP_SECONDS = 300
 IDLE_STOP_SYSTEMS = ("android",)
-# Established TCP to either port = a live stream: 8080 is the
-# MoonlightWeb browser WebSocket, 48010 is Sunshine RTSP.
-STREAM_PORTS = (8080, 48010)
+# Established TCP = a live stream. The real browser path is Caddy
+# :8492 -> MoonlightWeb HTTPS :443 (WebSocket there), plus Sunshine
+# RTSP :48010. Watching only obsolete :8080 idle-killed Andrew's
+# actively viewed Android at 2:44 PM on Dec 30, 2026, exposing the
+# host desktop/Teams in the stream.
+STREAM_PORTS = (8492, 443, 48010, 8080)
 
 LAUNCH = {
     "dolphin": {"exe": r"C:\Users\Owner\Desktop\Dolphin-x64\Dolphin.exe",
@@ -461,6 +464,15 @@ def readiness():
     maybe_adopt_android("readiness-poll")
     reconcile_readiness()
     data = _read_readiness_raw()
+    if data and data.get("system") == "android" and data.get("ready") \
+            and not proc_running("qemu-system-x86_64"):
+        # Emulator died/was idle-stopped after readiness said ready:
+        # never keep reporting ready, or the overlay leaves a live
+        # host-desktop stream where Android used to be.
+        return {"ok": True, "system": "android", "game": "android16",
+                "ready": False, "percent": 0, "stage": "stopped",
+                "at": time.time(),
+                "error": "Android stopped — tap Retry to launch it again."}
     if data is None:
         return {"ok": True, "ready": True, "percent": 100, "stage": "idle"}
     if not data.get("system") or data.get("ready"):
@@ -801,6 +813,15 @@ def repair_decision(times, now):
 def repair(reason="retry"):
     adopted = maybe_adopt_android("repair")
     reconcile_readiness()
+    if not proc_running("qemu-system-x86_64"):
+        # Restarting Sunshine cannot revive a stopped emulator and
+        # must not claim success over a host-desktop stream; the
+        # parent relaunches Android instead.
+        return {"ok": False, "android_stopped": True,
+                "adopted": adopted or STATE["adopted"],
+                "running": STATE["running"], "qemu_running": False,
+                "error": "Android is stopped — relaunch it instead "
+                         "of repairing the stream."}, 409
     note_activity("repair")
     now = time.time()
     with _REPAIR_LOCK:
@@ -1047,6 +1068,22 @@ def launch(system_id, game_id, cold=False):
                 STATE["running"] == "android/android16"
                 and health["boot_completed"]):
             note_activity("launch-resume")
+            # Re-arm arrange/confinement: the old guard may have
+            # exited (4-min bound, crash, idle-stop race) leaving a
+            # stale rect and an unconfined host desktop. launcher.ps1
+            # sees qemu already running, skips the exe, and starts a
+            # fresh arrange guard for the current capture topology.
+            try:
+                with open(REQUEST, "w", encoding="utf-8") as fh:
+                    json.dump({"exe": spec["exe"], "args": [],
+                               "system": "android", "game": "android16",
+                               "at": time.time(),
+                               "proc": spec["proc"]}, fh)
+                subprocess.run(["schtasks", "/run", "/tn",
+                                "CloudGamingLaunch"],
+                               capture_output=True, text=True, timeout=20)
+            except Exception:
+                pass
             reconcile_readiness(health)
             return {"ok": True, "launched": "android/android16",
                     "adopted": STATE["adopted"], "resumed": True,
@@ -1382,12 +1419,16 @@ class Handler(BaseHTTPRequestHandler):
             # the page stalled. The overlay beacons its own state
             # here; bounded fields only, never credentials/PINs.
             try:
-                if body.get("streamReady"):
+                if body.get("ev") == "heartbeat" and body.get("done") \
+                        and (body.get("videoW") or 0) > 0:
+                    note_activity("overlay-heartbeat")
+                elif body.get("streamReady"):
                     note_activity("overlay-stream-ready")
                 keep = {k: body.get(k) for k in (
                     "ev", "ver", "system", "authOk", "done",
                     "streamReady", "mwBooted", "videoW", "videoH",
                     "readyState", "pinVisible", "gateStage",
+                    "gateFailures", "display", "rect",
                     "autopairWhy", "attempts", "pct", "ua",
                     "noFrameMs", "repairAttempts")
                     if k in body}

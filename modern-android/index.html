@@ -117,7 +117,8 @@
 <button id="reconnectRetry" hidden>Retry stream</button></div>
 <div id="toast"></div>
 <script>
-let cfg = null, streamUrl = null, running = null, agentUp = false;
+let cfg = null, streamUrl = null, running = null, agentUp = false,
+    displayMode = "display1", androidStopped = false;
 const $ = id => document.getElementById(id);
 function toast(msg) { const t = $("toast"); t.textContent = msg;
   t.classList.add("show"); clearTimeout(t._h);
@@ -139,11 +140,18 @@ async function refreshStatus() {
       ((st.android_health || {}).state === "running"
         ? "android/android16" : null);
     if (st.stream_url) streamUrl = st.stream_url;
-    // Borderless portrait path on iPhone/iPad when the virtual
-    // display driver is actually ready (same rule as the old hub).
+    // Virtual display for EVERY client when ready (Andrew Dec 30,
+    // 2026): Mac Safari used to fall back to landscape Display 1,
+    // leaving the Windows desktop/Teams visible and clickable
+    // around a centered portrait phone. VD captures only the
+    // phone-shaped display, portrait or landscape with the window.
     const vd = st.virtual_display;
-    if (vd && vd.ready && vd.stream_url && /iPhone|iPad/.test(navigator.userAgent))
+    if (vd && vd.ready && vd.stream_url) {
       streamUrl = vd.stream_url;
+      displayMode = "vd";
+    } else {
+      displayMode = "display1";
+    }
     const dot = $("dot"), launch = $("launch"), stop = $("stop");
     const health = st.android_health || {};
     if (health.state === "storage-missing") {
@@ -199,7 +207,8 @@ function fleetUrl() {
   const pre = hashIdx >= 0 ? base.slice(0, hashIdx) : base;
   const fresh = pre + (pre.includes("?") ? "&" : "?") + "_fresh=" + Date.now()
     + (hashIdx >= 0 ? base.slice(hashIdx) : "");
-  return fresh + (fresh.includes("#") ? "&" : "#") + "fleet=android";
+  return fresh + (fresh.includes("#") ? "&" : "#") +
+    "fleet=android&display=" + displayMode;
 }
 
 let streamOpen = false, hiddenAt = 0, reconnectTimer = null,
@@ -223,16 +232,38 @@ function hideReconnect() {
 // session or adopt an orphaned emulator. Watchdog + manual Retry
 // POST the agent's capped /repair first (relaunches the stream
 // session, emulator untouched), then reload the frame.
+async function relaunchAndroid() {
+  showReconnect("Android stopped \\u2014 launching it again\\u2026", false);
+  try {
+    await fetch(cfg.agent_url + "/launch", {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      keepalive: true,
+      body: JSON.stringify({system: cfg.system, game: cfg.game,
+                            cold: false})});
+  } catch (e) {}
+  androidStopped = false;
+  reconnectAttempts = 0;
+  if (!streamOpen) return;
+  $("stream").src = fleetUrl();
+  armReconnectWatchdog(90000);
+}
 async function repairThenReload(reason) {
   showReconnect("Repairing stream session\u2026", false);
   try {
     const ctl = new AbortController();
     const t = setTimeout(() => ctl.abort(), 25000);
-    await fetch(cfg.agent_url + "/repair", {
+    const r = await (await fetch(cfg.agent_url + "/repair", {
       method: "POST", headers: {"Content-Type": "application/json"},
       signal: ctl.signal,
-      body: JSON.stringify({system: "android", reason})});
+      body: JSON.stringify({system: "android", reason})})).json();
     clearTimeout(t);
+    if (r && r.android_stopped) {
+      // Stream repair cannot revive a stopped emulator: relaunch
+      // Android itself, then reconnect to the fresh boot.
+      androidStopped = true;
+      await relaunchAndroid();
+      return;
+    }
   } catch (e) { /* reload anyway; agent cap/state stays truthful */ }
   if (!streamOpen) return;
   showReconnect("Reconnecting to Android\u2026", false);
@@ -298,6 +329,16 @@ window.addEventListener("pageshow", e => {
 window.addEventListener("message", e => {
   if (!e.data || typeof e.data !== "object") return;
   if (e.data.fleet === "frame-live") hideReconnect();
+  if (e.data.fleet === "progress" && streamOpen) {
+    // Overlay boot/connect is visibly advancing: parent watchdog
+    // must not compete with its own repair (Dec 30, 2026 loop).
+    armReconnectWatchdog(45000);
+  }
+  if (e.data.fleet === "android-stopped" && streamOpen) {
+    androidStopped = true;
+    showReconnect("Android stopped — the Windows desktop is " +
+      "covered. Tap Retry to launch Android again.", true);
+  }
   if (e.data.fleet === "reconnecting" && streamOpen) {
     showReconnect("Reconnecting to Android\u2026", false);
     armReconnectWatchdog();
@@ -305,7 +346,8 @@ window.addEventListener("message", e => {
 });
 $("reconnectRetry").onclick = () => {
   reconnectAttempts = 0;
-  repairThenReload("parent-manual-retry");
+  if (androidStopped) relaunchAndroid();
+  else repairThenReload("parent-manual-retry");
 };
 
 async function launch() {
@@ -314,6 +356,16 @@ async function launch() {
   const health = window._health || {};
   if (running === "android/android16" && health.state !== "hung") {
     showStream();
+    // Resume still tells the agent: it re-arms the arrange/
+    // confinement guard for the current window topology instead
+    // of trusting a stale guard/rect from the last session.
+    try {
+      await fetch(cfg.agent_url + "/launch", {
+        method: "POST", headers: {"Content-Type": "application/json"},
+        keepalive: true,
+        body: JSON.stringify({system: cfg.system, game: cfg.game,
+                              cold: false})});
+    } catch (e) {}
     return;
   }
   const cold = running === "android/android16" && health.state === "hung";

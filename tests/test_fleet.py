@@ -234,7 +234,7 @@ def test_modern_android_standalone():
                   encoding="utf-8").read()
     assert "8143" in server and "8531" in server
     assert open(os.path.join(ROOT, "modern-android", "VERSION"),
-                encoding="utf-8").read().strip() == "1.0.4"
+                encoding="utf-8").read().strip() == "1.0.5"
     caddy = open(os.path.join(ROOT, "pc-agent", "moonlight-proxy",
                               "Caddyfile"), encoding="utf-8").read()
     assert "taile72a68.ts.net:8531" in caddy
@@ -743,7 +743,7 @@ def test_mint_429_preserve_last_mint_v1045():
     assert "autopairRetryUntil" in overlay
     assert "autopairRetryUntil - now" in overlay
     assert open(os.path.join(ROOT, "VERSION"),
-                encoding="utf-8").read().strip() == "1.0.54"
+                encoding="utf-8").read().strip() == "1.0.55"
 
 
 
@@ -1013,3 +1013,32 @@ def test_phone_only_dynamic_android_v1054():
     assert "[math]::Min($w, $h)" in arrange
     assert "'window-missing'" in arrange and "'stopped'" in arrange
     assert "UTF8Encoding($false)" in arrange
+
+
+def test_android_windows_mutual_exclusion_v1055():
+    # Andrew Dec 30, 2026: switching to Android suspends Windows
+    # immediately; 5-min idle only applies to the last tenant living.
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "modern_android_server",
+        os.path.join(ROOT, "modern-android", "server.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    calls = []
+    def fake(path, payload=None, timeout=5):
+        calls.append((path, payload))
+        if path == "/api/status":
+            return {"vms": {"windows": {"running": True,
+                                        "vncListening": True}}}
+        return {"ok": True}
+    mod._vm_json = fake
+    ok, detail = mod.claim_pc()
+    assert ok and "suspended" in detail
+    assert calls[-1] == ("/api/control",
+                         {"vm": "windows", "action": "suspend"})
+    mod._vm_json = lambda path, payload=None, timeout=5: {
+        "vms": {"windows": {"running": False, "vncListening": False}}}
+    assert mod.claim_pc()[0]
+    parent = open(os.path.join(ROOT, "modern-android", "index.html"),
+                  encoding="utf-8").read()
+    assert parent.count("await claimPc()") >= 2  # launch + relaunch

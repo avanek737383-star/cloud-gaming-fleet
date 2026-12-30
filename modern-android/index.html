@@ -232,8 +232,25 @@ function hideReconnect() {
 // session or adopt an orphaned emulator. Watchdog + manual Retry
 // POST the agent's capped /repair first (relaunches the stream
 // session, emulator untouched), then reload the frame.
+async function claimPc() {
+  // Switching tenants stops the other one now (Andrew Dec 30):
+  // claim suspends Windows before Android launches/resumes.
+  try {
+    const r = await (await fetch("api/claim", {method: "POST"})).json();
+    if (!r.ok) toast("Windows VM still running — " + r.detail);
+    return !!r.ok;
+  } catch (e) {
+    toast("Could not check Windows VM — not stacking Android on it");
+    return false;
+  }
+}
 async function relaunchAndroid() {
   showReconnect("Android stopped \\u2014 launching it again\\u2026", false);
+  if (!await claimPc()) {
+    showReconnect("Windows VM could not be suspended, so Android " +
+      "was not launched on top of it. Tap Retry to try again.", true);
+    return;
+  }
   try {
     await fetch(cfg.agent_url + "/launch", {
       method: "POST", headers: {"Content-Type": "application/json"},
@@ -354,6 +371,8 @@ async function launch() {
   // Same Aero window, always (Andrew Dec 29, 2026): the stream
   // embeds here and fits the window/orientation; no new tab.
   const health = window._health || {};
+  toast("Switching to Android — suspending Windows VM if it is up…");
+  if (!await claimPc()) return;
   if (running === "android/android16" && health.state !== "hung") {
     showStream();
     // Resume still tells the agent: it re-arms the arrange/

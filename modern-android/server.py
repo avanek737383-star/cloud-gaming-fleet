@@ -10,6 +10,8 @@ Local 127.0.0.1:8143, exposed tailnet-only via Tailscale Serve :8531.
 """
 import json
 import os
+import time
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
 
@@ -25,6 +27,51 @@ CONFIG = {
     "game": "android16",
     "version": VERSION,
 }
+VM_STREAM_URL = os.environ.get("VM_STREAM_URL", "http://127.0.0.1:8494")
+
+
+def _vm_json(path, payload=None, timeout=5):
+    req = urllib.request.Request(
+        VM_STREAM_URL + path,
+        data=json.dumps(payload).encode() if payload is not None else None,
+        headers={"Content-Type": "application/json"},
+        method="POST" if payload is not None else "GET")
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read() or b"{}")
+
+
+def claim_pc():
+    """Mutual exclusion (Andrew Dec 30, 2026): switching to Android
+    suspends the Windows VM immediately, whatever stage it is at;
+    the 5-minute idle rule only governs whichever tenant is left
+    living. Suspend (not hard stop) preserves Windows state.
+    Returns (ok, detail). Unknown Windows state fails closed so we
+    never stack emulator + VM and wedge FREEHPGAMER again."""
+    windows = None
+    for _ in range(7):
+        try:
+            status = _vm_json("/api/status", timeout=3)
+        except Exception as exc:
+            return False, f"could not check Windows VM ({exc})"
+        windows = (status.get("vms") or {}).get("windows")
+        if windows is not None:
+            break
+        time.sleep(1)  # first status refresh still landing
+    if windows is None:
+        return False, "Windows VM status unknown — not stacking Android on it"
+    if not (windows.get("running") or windows.get("vncListening")):
+        return True, "Windows VM already stopped"
+    try:
+        result = _vm_json("/api/control",
+                          {"vm": "windows", "action": "suspend"},
+                          timeout=160)
+    except Exception as exc:
+        return False, f"could not suspend Windows VM ({exc})"
+    if result.get("ok"):
+        return True, "Windows VM suspended"
+    return False, result.get("error") or "Windows VM would not suspend"
+
+
 ICON = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">'
         '<rect width="512" height="512" rx="96" fill="#0d2818"/>'
         '<text x="256" y="340" font-size="280" text-anchor="middle">'
@@ -73,6 +120,15 @@ class Handler(BaseHTTPRequestHandler):
         else:
             self.send_response(404)
             self.end_headers()
+
+    def do_POST(self):
+        if urlparse(self.path).path != "/api/claim":
+            self.send_response(404)
+            self.end_headers()
+            return
+        ok, detail = claim_pc()
+        self._send(json.dumps({"ok": ok, "detail": detail}),
+                   "application/json")
 
 
 if __name__ == "__main__":

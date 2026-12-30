@@ -8,7 +8,7 @@
   // autopair loops hammered mint. One overlay per page, period.
   if (window.__fleetLoadingOverlay) return;
   window.__fleetLoadingOverlay = true;
-  var OVERLAY_VERSION = "1.0.50";
+  var OVERLAY_VERSION = "1.0.52";
 
   // Android portrait + direct touch (Andrew live test Dec 17, 2026):
   // MoonlightWeb's device size is forced landscape, so the virtual
@@ -403,6 +403,8 @@
         done = true;
         label.textContent = "Connecting video\u2026 100%";
         overlay.style.opacity = "0";
+        try { window.parent.postMessage(
+          { fleet: "frame-live", ver: OVERLAY_VERSION }, "*"); } catch (e) {}
         setTimeout(function () { overlay.remove(); }, 350);
         showFleetControls();
       }
@@ -884,7 +886,23 @@
                        fleetSettingsFor: fleetSettingsFor,
                        phaseTarget: phaseTarget, paceStep: paceStep,
                        presetDecision: presetDecision,
-                       dynamicSize: dynamicSize };
+                       dynamicSize: dynamicSize,
+                       reconnectDecision: reconnectDecision };
+  }
+  // Reattach after screen-off/background (Andrew Dec 29, 2026
+  // 9:47 PM: screen off/on -> loading %, out/back -> blank white).
+  // iOS suspends the stream socket while hidden; MoonlightWeb can
+  // come back showing a uniform white frame with the curtain
+  // already lifted, and nothing watched for it. Decision is pure
+  // for tests: auto-reload at most 3x per 10 min, then honest
+  // manual Retry (host asleep/hung must not reload-loop).
+  var RECONNECT_CAP = 3, RECONNECT_WINDOW_MS = 10 * 60 * 1000;
+  function reconnectDecision(state, now) {
+    if (!state || now - (state.at || 0) > RECONNECT_WINDOW_MS)
+      return { action: "reload", count: 1 };
+    if ((state.count || 0) >= RECONNECT_CAP)
+      return { action: "manual", count: state.count };
+    return { action: "reload", count: (state.count || 0) + 1 };
   }
   function streamEl() {
     return document.querySelector("video") ||
@@ -1024,5 +1042,84 @@
       lastAspect = aspect;
     }, 600);
   });
+
+  // --- post-reveal white/stall watchdog (v1.0.52) ---
+  var lastLiveAt = Date.now(), hiddenAt = 0, reattachUntil = 0,
+      reconnecting = false;
+  function reconnectCurtain(manual) {
+    var old = document.getElementById("fleet-reconnect");
+    if (old) old.remove();
+    var el = document.createElement("div");
+    el.id = "fleet-reconnect";
+    el.setAttribute("role", "status");
+    el.style.cssText = "position:fixed;inset:0;z-index:100000;display:flex;" +
+      "flex-direction:column;align-items:center;justify-content:center;gap:14px;" +
+      "background:#05080b;color:#e8f6ff;text-align:center;padding:24px;" +
+      "font-family:-apple-system,system-ui,sans-serif";
+    var msg = document.createElement("div");
+    msg.style.cssText = "font-size:18px;font-weight:600;line-height:1.45";
+    msg.textContent = manual
+      ? "Stream didn\u2019t come back \u2014 FREEHPGAMER may be asleep or hung. " +
+        "Tap Retry, or wake/check the PC."
+      : "Reconnecting to Android\u2026";
+    el.appendChild(msg);
+    if (manual) {
+      var btn = document.createElement("button");
+      btn.textContent = "Retry stream";
+      btn.style.cssText = "padding:12px 22px;border-radius:999px;border:0;" +
+        "background:#7c3aed;color:#fff;font-size:16px;font-weight:600";
+      btn.onclick = function () {
+        storeDel("fleet-reconnect-state"); location.reload();
+      };
+      el.appendChild(btn);
+    }
+    document.body.appendChild(el);
+  }
+  function startReconnect(why) {
+    if (reconnecting || !done) return;
+    reconnecting = true;
+    diagBeacon("reconnect-" + why);
+    try { window.parent.postMessage(
+      { fleet: "reconnecting", why: why }, "*"); } catch (e) {}
+    var decision = reconnectDecision(
+      storeGet("fleet-reconnect-state"), Date.now());
+    if (decision.action === "manual") {
+      reconnectCurtain(true);
+      reconnecting = false;
+      return;
+    }
+    storeSet("fleet-reconnect-state",
+             { count: decision.count, at: Date.now() });
+    reconnectCurtain(false);
+    setTimeout(function () { location.reload(); }, 700);
+  }
+  document.addEventListener("visibilitychange", function () {
+    if (document.hidden) { hiddenAt = Date.now(); return; }
+    if (done && hiddenAt && Date.now() - hiddenAt > 2500) {
+      // Give the socket a real grace window to resume on its own;
+      // only reload if no live frame lands inside it.
+      reattachUntil = Date.now() + 5000;
+      lastLiveAt = Date.now();
+      diagBeacon("visible-reattach");
+    }
+    hiddenAt = 0;
+  });
+  if (window.addEventListener) window.addEventListener("pageshow", function (e) {
+    if (e.persisted && done) {
+      reattachUntil = Date.now() + 5000;
+      lastLiveAt = Date.now();
+    }
+  });
+  setInterval(function () {
+    if (!done || document.hidden || reconnecting) return;
+    if (frameLive()) { lastLiveAt = Date.now(); return; }
+    var now = Date.now();
+    if (reattachUntil && now > reattachUntil) {
+      reattachUntil = 0;
+      startReconnect("white-after-return");
+    } else if (!reattachUntil && now - lastLiveAt > 10000) {
+      startReconnect("white-or-stalled");
+    }
+  }, 1000);
   // watcher stays: confinement state follows the live session.
 })();

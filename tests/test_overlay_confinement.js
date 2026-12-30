@@ -114,4 +114,18 @@ assert.strictEqual(m.presetDecision(
 assert.strictEqual(m.presetDecision(
   { system: "cemu", count: 9, at: now }, "android", true, now), "reload");
 console.log("preset reload cap ok");
+
+// Reconnect cap (Dec 29, 2026 white stream after screen off/on):
+// auto-reload at most 3x per 10 min, then manual Retry so a
+// sleeping/hung host never reload-loops.
+assert.deepStrictEqual(m.reconnectDecision(null, now),
+  { action: "reload", count: 1 });
+assert.deepStrictEqual(m.reconnectDecision({ count: 2, at: now }, now),
+  { action: "reload", count: 3 });
+assert.deepStrictEqual(m.reconnectDecision({ count: 3, at: now }, now),
+  { action: "manual", count: 3 });
+assert.deepStrictEqual(
+  m.reconnectDecision({ count: 3, at: now - 11 * 60 * 1000 }, now),
+  { action: "reload", count: 1 });
+console.log("reconnect cap ok");
 process.exit(0);

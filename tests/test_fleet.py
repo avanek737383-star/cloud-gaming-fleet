@@ -225,11 +225,16 @@ def test_modern_android_standalone():
     assert "window.open" not in app
     assert "showStream" in app and "streamWrap" in app
     assert "storage-missing" in app and "hung" in app and "cold" in app
+    # Dec 29, 2026 9:47 PM white stream after screen off/on:
+    # parent reattaches on visibility return, banner clears only
+    # on overlay frame-live, honest manual retry when stuck.
+    assert "visibilitychange" in app and "frame-live" in app
+    assert "Reconnecting to Android" in app and "reconnectRetry" in app
     server = open(os.path.join(ROOT, "modern-android", "server.py"),
                   encoding="utf-8").read()
     assert "8143" in server and "8531" in server
     assert open(os.path.join(ROOT, "modern-android", "VERSION"),
-                encoding="utf-8").read().strip() == "1.0.1"
+                encoding="utf-8").read().strip() == "1.0.2"
     caddy = open(os.path.join(ROOT, "pc-agent", "moonlight-proxy",
                               "Caddyfile"), encoding="utf-8").read()
     assert "taile72a68.ts.net:8531" in caddy

@@ -64,6 +64,26 @@ and are copied to `Y:\CloudGaming\` on the PC.
 
 ## Version
 
+1.0.52 — Dec 29, 2026. Modern Android reattach after screen
+off/background (Andrew 9:47 PM: screen off/on -> loading %, out/
+back -> blank white stream, nothing recovered it). Two layers:
+(1) Modern Android page (v1.0.2) reloads the stream iframe fresh
+on visibility return after >2.5 s hidden / bfcache restore, with
+a truthful Reconnecting banner that clears only when the overlay
+postMessages frame-live (real decoded frame, not iframe load);
+one auto-retry, then honest manual Retry naming a possibly
+asleep/hung PC. Initial connect keeps the overlay percent
+visible; parent banner only takes over if stuck 90 s.
+(2) Stream overlay post-reveal watchdog: 5 s grace on return,
+then uniform-white/stalled frame triggers a capped auto-reload
+(3 per 10 min, then manual Retry curtain — no reload loop
+against a sleeping host); continuous 10 s white/stall while
+visible does the same. Diag beacons reconnect events.
+Note Dec 29 9:52 PM: FREEHPGAMER ping/tailscale-alive but
+MoonlightWeb :8080 HTTP hung >30 s, agent/Caddy unreachable,
+SSH banner timeout, WoL no effect — PC userland asleep/hung at
+test time, so overlay deploy to PC + live proof pending PC wake.
+
 1.0.51 — Dec 29, 2026. Modern Android idle auto-stop: the
 emulator now shuts down 5 minutes after last activity. It never
 did before — no idle timer existed; the only 5-minute thing was

@@ -88,6 +88,11 @@
   }
   #streamBar { position:fixed; top:calc(env(safe-area-inset-top,0px) + 8px);
     left:10px; z-index:6; display:flex; gap:8px; }
+  #reconnect { position:fixed; inset:0; z-index:7; background:#05080b;
+    color:#e8f6ff; display:flex; flex-direction:column; gap:14px;
+    align-items:center; justify-content:center; text-align:center;
+    padding:24px; font-size:18px; font-weight:600; line-height:1.45; }
+  #reconnectRetry { background:#7c3aed; color:#fff; }
   #streamBar button { padding:9px 16px; font-size:14px;
     background:rgba(10,24,16,.82); color:#dff5e6;
     border:1px solid var(--border); backdrop-filter:blur(8px); }
@@ -108,6 +113,8 @@
 <div id="streamWrap" hidden><iframe id="stream" title="Android stream"
   allow="fullscreen; autoplay; gamepad; clipboard-read; clipboard-write"></iframe></div>
 <div id="streamBar" hidden><button id="back">← Android</button></div>
+<div id="reconnect" hidden role="status"><div id="reconnectText">Reconnecting to Android…</div>
+<button id="reconnectRetry" hidden>Retry stream</button></div>
 <div id="toast"></div>
 <script>
 let cfg = null, streamUrl = null, running = null, agentUp = false;
@@ -193,17 +200,94 @@ function fleetUrl() {
   return fresh + (fresh.includes("#") ? "&" : "#") + "fleet=android";
 }
 
+let streamOpen = false, hiddenAt = 0, reconnectTimer = null,
+    reconnectAttempts = 0;
+function showReconnect(text, manual) {
+  $("reconnectText").textContent = text;
+  $("reconnectRetry").hidden = !manual;
+  $("reconnect").hidden = false;
+}
+function hideReconnect() {
+  $("reconnect").hidden = true;
+  clearTimeout(reconnectTimer);
+}
+// Truthful loading state (Andrew Dec 29, 2026 9:47 PM white
+// stream): the banner stays until the stream overlay itself
+// postMessages frame-live (a real decoded frame), never just
+// iframe load. No frame in 20s = say so, offer Retry, one
+// automatic reattach first.
+function armReconnectWatchdog(ms) {
+  clearTimeout(reconnectTimer);
+  reconnectTimer = setTimeout(() => {
+    if (!streamOpen) return;
+    if ($("reconnect").hidden)
+      showReconnect("Still connecting\u2026", false);
+    if (reconnectAttempts < 1) {
+      reconnectAttempts += 1;
+      showReconnect("Still reconnecting\u2026 trying again", false);
+      $("stream").src = fleetUrl();
+      armReconnectWatchdog();
+    } else {
+      showReconnect("Stream didn\u2019t come back \u2014 FREEHPGAMER may be " +
+        "asleep or hung. Tap Retry, or wake/check the PC.", true);
+    }
+  }, ms || 20000);
+}
 function showStream() {
+  streamOpen = true;
+  reconnectAttempts = 0;
+  hideReconnect();
   $("stream").src = fleetUrl();
   $("streamWrap").hidden = false;
   $("streamBar").hidden = false;
+  // Overlay shows the real loading percent; parent banner only
+  // takes over if no frame-live lands (boot can take a while).
+  armReconnectWatchdog(90000);
 }
 function hideStream() {
+  streamOpen = false;
+  hideReconnect();
   $("stream").src = "about:blank";
   $("streamWrap").hidden = true;
   $("streamBar").hidden = true;
   refreshStatus();
 }
+// Screen off / background return (Dec 29, 2026): iOS suspends
+// the stream socket; coming back to a white frame must trigger
+// a fresh reattach, not sit there. Short blips (<2.5s) leave a
+// healthy stream alone.
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) { hiddenAt = Date.now(); return; }
+  if (streamOpen && hiddenAt && Date.now() - hiddenAt > 2500) {
+    reconnectAttempts = 0;
+    showReconnect("Reconnecting to Android\u2026", false);
+    $("stream").src = fleetUrl();
+    armReconnectWatchdog();
+  }
+  hiddenAt = 0;
+});
+window.addEventListener("pageshow", e => {
+  if (e.persisted && streamOpen) {
+    reconnectAttempts = 0;
+    showReconnect("Reconnecting to Android\u2026", false);
+    $("stream").src = fleetUrl();
+    armReconnectWatchdog();
+  }
+});
+window.addEventListener("message", e => {
+  if (!e.data || typeof e.data !== "object") return;
+  if (e.data.fleet === "frame-live") hideReconnect();
+  if (e.data.fleet === "reconnecting" && streamOpen) {
+    showReconnect("Reconnecting to Android\u2026", false);
+    armReconnectWatchdog();
+  }
+});
+$("reconnectRetry").onclick = () => {
+  reconnectAttempts = 0;
+  showReconnect("Reconnecting to Android\u2026", false);
+  $("stream").src = fleetUrl();
+  armReconnectWatchdog();
+};
 
 async function launch() {
   // Same Aero window, always (Andrew Dec 29, 2026): the stream

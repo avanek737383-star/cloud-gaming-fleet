@@ -743,7 +743,7 @@ def test_mint_429_preserve_last_mint_v1045():
     assert "autopairRetryUntil" in overlay
     assert "autopairRetryUntil - now" in overlay
     assert open(os.path.join(ROOT, "VERSION"),
-                encoding="utf-8").read().strip() == "1.0.56"
+                encoding="utf-8").read().strip() == "1.0.57"
 
 
 
@@ -942,6 +942,8 @@ def test_orphan_adoption_and_repair_v1053():
     assert 'fetch("/fleet/repair"' in overlay
     assert "authReadyNoGate" in overlay and "NO_FRAME_MS" in overlay
     assert "Repairing stream session" in overlay
+    assert "usually under a minute" in overlay
+    assert "usually back in under a minute" in overlay
     parent = open(os.path.join(ROOT, "modern-android", "index.html"),
                   encoding="utf-8").read()
     assert "repairThenReload" in parent and '"/repair"' in parent

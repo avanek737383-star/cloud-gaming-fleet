@@ -320,7 +320,7 @@
       !gate && !gateError;
   }
   function phaseText() {
-    if (repairingPhase) return "Repairing stream session";
+    if (repairingPhase) return "Repairing stream session (usually under a minute)";
     if (pairingPhase) return "Pairing this device";
     if (gate && STAGE_TEXT[gateStage]) return STAGE_TEXT[gateStage];
     if (gateStage === "ready") return "Connecting video";
@@ -1341,8 +1341,20 @@
     msg.textContent = manual
       ? "Stream didn\u2019t come back \u2014 FREEHPGAMER may be asleep or hung. " +
         "Tap Retry, or wake/check the PC."
-      : "Reconnecting to Android\u2026";
+      : "Reconnecting to Android\u2026 usually back in under a minute.";
     el.appendChild(msg);
+    if (!manual) {
+      var startedAt = Date.now();
+      var eta = document.createElement("div");
+      eta.style.cssText = "font-size:14px;opacity:.75";
+      eta.textContent = "Waiting 0s \u2014 if this passes ~60s, Retry will appear.";
+      el.appendChild(eta);
+      var etaTimer = setInterval(function () {
+        if (!document.body.contains(el)) { clearInterval(etaTimer); return; }
+        var s = Math.round((Date.now() - startedAt) / 1000);
+        eta.textContent = "Waiting " + s + "s \u2014 if this passes ~60s, Retry will appear.";
+      }, 1000);
+    }
     if (manual) {
       var btn = document.createElement("button");
       btn.textContent = "Retry stream";

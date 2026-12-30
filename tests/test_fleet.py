@@ -234,7 +234,7 @@ def test_modern_android_standalone():
                   encoding="utf-8").read()
     assert "8143" in server and "8531" in server
     assert open(os.path.join(ROOT, "modern-android", "VERSION"),
-                encoding="utf-8").read().strip() == "1.0.5"
+                encoding="utf-8").read().strip() == "1.0.6"
     caddy = open(os.path.join(ROOT, "pc-agent", "moonlight-proxy",
                               "Caddyfile"), encoding="utf-8").read()
     assert "taile72a68.ts.net:8531" in caddy
@@ -743,7 +743,7 @@ def test_mint_429_preserve_last_mint_v1045():
     assert "autopairRetryUntil" in overlay
     assert "autopairRetryUntil - now" in overlay
     assert open(os.path.join(ROOT, "VERSION"),
-                encoding="utf-8").read().strip() == "1.0.57"
+                encoding="utf-8").read().strip() == "1.0.58"
 
 
 
@@ -1044,3 +1044,24 @@ def test_android_windows_mutual_exclusion_v1055():
     parent = open(os.path.join(ROOT, "modern-android", "index.html"),
                   encoding="utf-8").read()
     assert parent.count("await claimPc()") >= 2  # launch + relaunch
+
+
+def test_android_never_auto_launches_v1058():
+    app = open(os.path.join(ROOT, "modern-android", "index.html"),
+               encoding="utf-8").read()
+    assert "let explicitAndroidSession = false" in app
+    assert 'reason === "parent-manual-retry"' in app
+    assert "Repair never boots the emulator" in app
+    assert "if (!explicitAndroidSession)" in app
+    # Watchdog repair path must not directly relaunch Android.
+    repair = app.split("async function repairThenReload", 1)[1].split(
+        "function armReconnectWatchdog", 1)[0]
+    assert repair.count("await relaunchAndroid()") == 1
+    assert "parent-manual-retry" in repair
+    watchdog = open(os.path.join(ROOT, "pc-agent", "fah-watchdog.ps1"),
+                    encoding="utf-8").read()
+    assert "cloudGamingTandem" not in watchdog
+    assert "explicit: true" in app
+    agent = open(os.path.join(ROOT, "pc-agent", "agent.py"), encoding="utf-8").read()
+    assert "Explicit-intent gate" in agent
+    assert "vmware-vmx" in watchdog and "qemu-system-x86_64" in watchdog

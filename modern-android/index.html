@@ -213,6 +213,11 @@ function fleetUrl() {
 
 let streamOpen = false, hiddenAt = 0, reconnectTimer = null,
     reconnectAttempts = 0;
+// Explicit-intent gate (Andrew Dec 30, 2026): opening this window,
+// polling status, restoring a stream iframe, visibility return, or
+// a watchdog must NEVER boot Android. Only a Launch/Resume click
+// (or Retry after Android stopped) in this page session may launch.
+let explicitAndroidSession = false;
 function showReconnect(text, manual) {
   $("reconnectText").textContent = text;
   $("reconnectRetry").hidden = !manual;
@@ -256,7 +261,7 @@ async function relaunchAndroid() {
       method: "POST", headers: {"Content-Type": "application/json"},
       keepalive: true,
       body: JSON.stringify({system: cfg.system, game: cfg.game,
-                            cold: false})});
+                            cold: false, explicit: true})});
   } catch (e) {}
   androidStopped = false;
   reconnectAttempts = 0;
@@ -275,10 +280,15 @@ async function repairThenReload(reason) {
       body: JSON.stringify({system: "android", reason})})).json();
     clearTimeout(t);
     if (r && r.android_stopped) {
-      // Stream repair cannot revive a stopped emulator: relaunch
-      // Android itself, then reconnect to the fresh boot.
       androidStopped = true;
-      await relaunchAndroid();
+      // Repair never boots the emulator. Only the explicit Retry
+      // click that invoked this repair may relaunch Android.
+      if (reason === "parent-manual-retry") {
+        await relaunchAndroid();
+      } else {
+        showReconnect("Android is stopped \u2014 tap Retry to " +
+          "launch it. Opening this window does not start it.", true);
+      }
       return;
     }
   } catch (e) { /* reload anyway; agent cap/state stays truthful */ }
@@ -293,7 +303,10 @@ function armReconnectWatchdog(ms) {
     if (!streamOpen) return;
     if ($("reconnect").hidden)
       showReconnect("Still connecting\u2026", false);
-    if (reconnectAttempts < 1) {
+    if (!explicitAndroidSession) {
+      showReconnect("Android is not launched \u2014 tap Launch " +
+        "Android when you want it started.", true);
+    } else if (reconnectAttempts < 1) {
       reconnectAttempts += 1;
       repairThenReload("parent-watchdog");
     } else {
@@ -315,6 +328,7 @@ function showStream() {
 }
 function hideStream() {
   streamOpen = false;
+  explicitAndroidSession = false;
   hideReconnect();
   $("stream").src = "about:blank";
   $("streamWrap").hidden = true;
@@ -327,7 +341,7 @@ function hideStream() {
 // healthy stream alone.
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) { hiddenAt = Date.now(); return; }
-  if (streamOpen && hiddenAt && Date.now() - hiddenAt > 2500) {
+  if (explicitAndroidSession && streamOpen && hiddenAt && Date.now() - hiddenAt > 2500) {
     reconnectAttempts = 0;
     showReconnect("Reconnecting to Android\u2026", false);
     $("stream").src = fleetUrl();
@@ -336,7 +350,7 @@ document.addEventListener("visibilitychange", () => {
   hiddenAt = 0;
 });
 window.addEventListener("pageshow", e => {
-  if (e.persisted && streamOpen) {
+  if (e.persisted && explicitAndroidSession && streamOpen) {
     reconnectAttempts = 0;
     showReconnect("Reconnecting to Android\u2026", false);
     $("stream").src = fleetUrl();
@@ -362,12 +376,14 @@ window.addEventListener("message", e => {
   }
 });
 $("reconnectRetry").onclick = () => {
+  explicitAndroidSession = true;
   reconnectAttempts = 0;
   if (androidStopped) relaunchAndroid();
   else repairThenReload("parent-manual-retry");
 };
 
 async function launch() {
+  explicitAndroidSession = true;
   // Same Aero window, always (Andrew Dec 29, 2026): the stream
   // embeds here and fits the window/orientation; no new tab.
   const health = window._health || {};
@@ -383,7 +399,7 @@ async function launch() {
         method: "POST", headers: {"Content-Type": "application/json"},
         keepalive: true,
         body: JSON.stringify({system: cfg.system, game: cfg.game,
-                              cold: false})});
+                              cold: false, explicit: true})});
     } catch (e) {}
     return;
   }
@@ -396,7 +412,7 @@ async function launch() {
       method: "POST", headers: {"Content-Type": "application/json"},
       keepalive: true,
       body: JSON.stringify({system: cfg.system, game: cfg.game,
-                            cold: cold})})).json();
+                            cold: cold, explicit: true})})).json();
     if (!r.ok) {
       hideStream();
       toast("Launch failed: " + r.error);

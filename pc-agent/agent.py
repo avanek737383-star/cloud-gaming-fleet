@@ -1411,7 +1411,13 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             body = {}
         if self.path == "/launch":
-            self._json(launch(body.get("system", ""), body.get("game", ""), bool(body.get("cold"))))
+            # Explicit-intent gate (Andrew Dec 30, 2026): a stale
+            # restored page/watchdog must never boot Android. Only
+            # a Launch/Resume/Retry click sends explicit=true.
+            if body.get("system") == "android" and body.get("explicit") is not True:
+                self._json({"ok": False, "error": "Android launch requires an explicit Launch/Retry click"}, 403)
+            else:
+                self._json(launch(body.get("system", ""), body.get("game", ""), bool(body.get("cold"))))
         elif self.path == "/stop":
             self._json(stop())
         elif self.path == "/autopair":

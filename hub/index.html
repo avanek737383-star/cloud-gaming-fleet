@@ -196,7 +196,7 @@ async function launch(system, game) {
     const r = await (await fetch(catalog.pc.agent_url + "/launch", {
       method: "POST", headers: {"Content-Type": "application/json"},
       keepalive: true,
-      body: JSON.stringify({system, game})})).json();
+      body: JSON.stringify({system, game, explicit: true})})).json();
     if (!r.ok) {
       if (streamTab) streamTab.close();
       toast("Launch failed: " + r.error);

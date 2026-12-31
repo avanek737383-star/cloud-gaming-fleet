@@ -64,6 +64,24 @@ and are copied to `Y:\CloudGaming\` on the PC.
 
 ## Version
 
+1.0.60 — Dec 31, 2026. iPhone Android repair loop (48/74/82/92%
+-> repairing -> repeat). Android itself booted in ~68 s and
+MoonlightWeb sent 640 frames to the iPhone, but the overlay's
+pixel probe reads iOS's WebGL stream canvas back blank, so the
+curtain never lifted at gate-ready and the 20 s no-frame repair
+killed a healthy stream; its reload also dropped the #go= app
+alias, landing on the hosts picker where no stream relaunches,
+and restarting Sunshine (not in the native-host path) marked
+the host offline + tore down the virtual display. Fixes:
+MoonlightWeb's first-decoded-frame marker (startup step 3) is
+frame proof for Android at explicit gate-ready; overlay reloads
+preserve #go=/display; first repair is reload-only, Sunshine
+restart only on a second repair in the window; diag beacon now
+carries canvas size + MW step marker. Folding@home yielded only
+~4 min into that boot (5-min watchdog) and a Duino miner was
+also running on FREEHPGAMER -- both compete with the
+swiftshader emulator; boot/percent pacing unchanged.
+
 1.0.54 — Dec 30, 2026. Modern Android phone-only + dynamic
 orientation (Modern Android v1.0.4). Andrew's Mac test looped
 19% -> 92% -> 11% -> 86%, then exposed the full Windows desktop

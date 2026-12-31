@@ -856,15 +856,25 @@ def repair(reason="retry"):
                        "detail": "Relaunching Sunshine/MoonlightWeb "
                                  "session (emulator untouched)…",
                        "at": now, "attempts": attempts}
-    # SunshineService respawns Sunshine in the console session;
-    # the emulator/game processes are never in this path.
-    subprocess.run(["net", "stop", "SunshineService"],
-                   capture_output=True, text=True, timeout=30)
-    run = subprocess.run(["net", "start", "SunshineService"],
-                         capture_output=True, text=True, timeout=30)
-    actions.append("sunshine-service-restarted"
-                   if run.returncode == 0 else
-                   f"sunshine-service-start-exit-{run.returncode}")
+    if attempts <= 1 and proc_running("sunshine") and \
+            proc_running("MoonlightWeb"):
+        # First repair is reload-only (Dec 31, 2026): the stream runs
+        # through MoonlightWeb's native host, not Sunshine, and
+        # restarting SunshineService marked the host offline + tore
+        # down the virtual display while the page was relaunching.
+        # The overlay reload (now keeping its #go= alias) is the fix;
+        # a second repair in the window still restarts Sunshine.
+        actions.append("session-healthy-reload-only")
+    else:
+        # SunshineService respawns Sunshine in the console session;
+        # the emulator/game processes are never in this path.
+        subprocess.run(["net", "stop", "SunshineService"],
+                       capture_output=True, text=True, timeout=30)
+        run = subprocess.run(["net", "start", "SunshineService"],
+                             capture_output=True, text=True, timeout=30)
+        actions.append("sunshine-service-restarted"
+                       if run.returncode == 0 else
+                       f"sunshine-service-start-exit-{run.returncode}")
     if not proc_running("MoonlightWeb"):
         run = subprocess.run(["schtasks", "/run", "/tn", "MoonlightWeb"],
                              capture_output=True, text=True, timeout=20)

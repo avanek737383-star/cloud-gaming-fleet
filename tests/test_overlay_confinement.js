@@ -149,6 +149,24 @@ assert.deepStrictEqual(
   { action: "repair", count: 1 });
 console.log("repair cap ok");
 
+// Dec 31, 2026 iPhone repair loop: (1) overlay reload must keep the
+// MoonlightWeb #go= alias + display or the reloaded page sits on the
+// hosts picker and no stream relaunches; (2) iOS WebGL canvas pixels
+// read back blank, so MW's first-decoded-frame marker at Android
+// gate-ready is the frame proof -- never before ready, never for
+// other systems (sleeping-display white frame stays covered there).
+assert.strictEqual(m.reloadHash("android", 0, "AbC123", "vd"),
+  "#fleet=android&go=AbC123&display=vd");
+assert.strictEqual(m.reloadHash("android", 2, "AbC123", "vd"),
+  "#fleet=android&preset=2&go=AbC123&display=vd");
+assert.strictEqual(m.reloadHash("cemu", 0, null, null), "#fleet=cemu");
+assert.strictEqual(m.mwFrameDecision("android", "ready", true, true), true);
+assert.strictEqual(m.mwFrameDecision("android", "adb-connected", true, true), false);
+assert.strictEqual(m.mwFrameDecision("android", "ready", false, true), false);
+assert.strictEqual(m.mwFrameDecision("android", "ready", true, false), false);
+assert.strictEqual(m.mwFrameDecision("cemu", "ready", true, true), false);
+console.log("go-preserving reload + MW first-frame proof ok");
+
 // Dec 30, 2026 Mac host-desktop escape / infinite loading:
 // fine-pointer desktop gets mouse input (not touch), embedded
 // Aero/iPhone shell never true-fullscreens over Recents/Home/clock,

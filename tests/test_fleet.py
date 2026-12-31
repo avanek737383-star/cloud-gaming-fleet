@@ -234,7 +234,7 @@ def test_modern_android_standalone():
                   encoding="utf-8").read()
     assert "8143" in server and "8531" in server
     assert open(os.path.join(ROOT, "modern-android", "VERSION"),
-                encoding="utf-8").read().strip() == "1.0.7"
+                encoding="utf-8").read().strip() == "1.0.8"
     caddy = open(os.path.join(ROOT, "pc-agent", "moonlight-proxy",
                               "Caddyfile"), encoding="utf-8").read()
     assert "taile72a68.ts.net:8531" in caddy
@@ -723,7 +723,7 @@ def test_same_site_stream_and_static_sync_v1044():
     overlay = open(os.path.join(
         ROOT, "pc-agent/moonlight-proxy/loading-overlay.js"),
         encoding="utf-8").read()
-    assert 'OVERLAY_VERSION = "1.0.54"' in overlay
+    assert 'OVERLAY_VERSION = "1.0.60"' in overlay
     assert "ver: OVERLAY_VERSION" in overlay
     assert "urlPresetCount >= PRESET_CAP" in overlay
 
@@ -743,7 +743,7 @@ def test_mint_429_preserve_last_mint_v1045():
     assert "autopairRetryUntil" in overlay
     assert "autopairRetryUntil - now" in overlay
     assert open(os.path.join(ROOT, "VERSION"),
-                encoding="utf-8").read().strip() == "1.0.59"
+                encoding="utf-8").read().strip() == "1.0.60"
 
 
 
@@ -897,24 +897,33 @@ def test_orphan_adoption_and_repair_v1053():
                                   "stderr": ""})())
                 agent.proc_running = lambda name: True
                 agent.android_health = lambda: health
+                # First repair is reload-only (Dec 31, 2026: stream
+                # runs via MoonlightWeb native host, restarting
+                # Sunshine marked the host offline + tore down VD).
                 obj, code = agent.repair("test")
                 assert code == 200 and obj["ok"], obj
                 assert obj["qemu_running"] and obj["boot_completed"]
+                assert obj["actions"] == ["session-healthy-reload-only"]
+                assert cmds == []
+                # Immediate second call dedupes, no restart storm.
+                obj2, code2 = agent.repair("test")
+                assert code2 == 200 and obj2["deduped"]
+                assert len(cmds) == 0
+                # Second repair in the window does restart Sunshine.
+                agent._REPAIR_TIMES[:] = [_time.time() - 30]
+                obj2b, code2b = agent.repair("test")
+                assert code2b == 200 and obj2b["ok"], obj2b
                 assert ["net", "stop", "SunshineService"] in cmds
                 assert ["net", "start", "SunshineService"] in cmds
                 assert not any("taskkill" in c[0] for c in cmds)
                 assert not any("qemu" in " ".join(c) for c in cmds)
-                # Immediate second call dedupes, no restart storm.
-                obj2, code2 = agent.repair("test")
-                assert code2 == 200 and obj2["deduped"]
-                assert len(cmds) == 2
                 # Cap: 3 in window -> 429, no commands run.
                 agent._REPAIR_TIMES[:] = [_time.time() - 300,
                                           _time.time() - 200,
                                           _time.time() - 100]
                 obj3, code3 = agent.repair("test")
                 assert code3 == 429 and obj3["capped"]
-                assert len(cmds) == 2
+                assert len(cmds) == 2  # cap ran no new commands
             finally:
                 agent.subprocess.run = orig_run
                 agent.proc_running = orig_proc

@@ -8,7 +8,7 @@
   // autopair loops hammered mint. One overlay per page, period.
   if (window.__fleetLoadingOverlay) return;
   window.__fleetLoadingOverlay = true;
-  var OVERLAY_VERSION = "1.0.54";
+  var OVERLAY_VERSION = "1.0.60";
 
   // Android portrait + direct touch (Andrew live test Dec 17, 2026):
   // MoonlightWeb's device size is forced landscape, so the virtual
@@ -154,18 +154,26 @@
                 ? 0 : (state.count || 0);
     return count >= PRESET_CAP ? "cap" : "reload";
   }
+  // Pure (unit-tested): reload hash keeps the MoonlightWeb #go= app
+  // alias and display mode, or the reloaded page sits on the picker.
+  function reloadHash(system, presetN, go, display) {
+    return "#fleet=" + system +
+      (presetN ? "&preset=" + presetN : "") +
+      (go ? "&go=" + go : "") +
+      (display ? "&display=" + display : "");
+  }
   function reloadWithFleet(system, presetN) {
     presetReloadPending = true;
     storeSet("fleet-last-system", { system: system, at: Date.now() });
     try {
-      var hash = "#fleet=" + system +
-        (presetN ? "&preset=" + presetN : "");
       history.replaceState(null, "", location.pathname +
-                           location.search + hash);
+        location.search +
+        reloadHash(system, presetN, fleetGo, fleetDisplay));
     } catch (e) {}
     location.reload();
   }
-  var fleetSystem = null, urlPresetCount = 0, fleetDisplay = null;
+  var fleetSystem = null, urlPresetCount = 0, fleetDisplay = null,
+      fleetGo = null;
   try {
     var fm = /[#&]fleet=([a-z-]+)/.exec(location.hash || "");
     if (fm) fleetSystem = fm[1];
@@ -173,9 +181,18 @@
     if (pm) urlPresetCount = parseInt(pm[1], 10) || 0;
     var dm = /[#&]display=([a-z-]+)/.exec(location.hash || "");
     if (dm) fleetDisplay = dm[1];
+    var gm = /[#&]go=([A-Za-z0-9_-]+)/.exec(location.hash || "");
+    if (gm) fleetGo = gm[1];
   } catch (e) {}
   if (fleetDisplay) storeSet("fleet-display", fleetDisplay);
   else fleetDisplay = storeGet("fleet-display");
+  if (fleetGo) storeSet("fleet-go", { go: fleetGo, at: Date.now() });
+  else {
+    var lastGo = storeGet("fleet-go");
+    if (lastGo && lastGo.go &&
+        Date.now() - (lastGo.at || 0) < 15 * 60 * 1000)
+      fleetGo = lastGo.go;
+  }
   if (!fleetSystem) {
     // Hash stripped by the app: restore the launch system if fresh.
     var lastSys = storeGet("fleet-last-system");
@@ -901,6 +918,27 @@
     return false;
   }
   var lastVideoTime = -1, videoAdvances = 0;
+  // Pure (unit-tested): MoonlightWeb marks startup step 3 done on its
+  // first decoded frame. On iOS the stream presents on a WebGL canvas
+  // whose pixels read back blank to a 2D probe (no
+  // preserveDrawingBuffer), so pixel variance alone never fires there
+  // even while frames flow (Dec 31, 2026). For Android at explicit
+  // gate-ready (emulator booted + centered on the virtual display,
+  // not a sleeping physical screen) MW's own first-frame marker is
+  // the truthful proof; other systems keep pixel-only proof.
+  function mwFrameDecision(system, stage, step3Done, streaming) {
+    return system === "android" && stage === "ready" &&
+      !!step3Done && !!streaming;
+  }
+  function mwFirstFrame() {
+    try {
+      return mwFrameDecision(fleetSystem, gateStage,
+        !!document.querySelector(
+          '.startup-step[data-step="3"].done'),
+        document.body &&
+          document.body.classList.contains("streaming-active"));
+    } catch (e) { return false; }
+  }
   function frameLive() {
     // Dec 17 5:05 PM: every system revealed blank white. Sunshine was
     // capturing a powered-off display (300s VIDEOIDLE, ~20h idle) and
@@ -934,9 +972,9 @@
         }
         // Uniform white/black = display off or no frame yet.
         if (max - min > 24) return true;
-      } catch (e) { /* tainted canvas: fall through, keep curtain */ }
+      } catch (e) { /* tainted canvas: fall through to MW marker */ }
     }
-    return false;
+    return mwFirstFrame();
   }
   function ready() {
     if (pinPageVisible()) return false;
@@ -1060,6 +1098,8 @@
                        presetDecision: presetDecision,
                        dynamicSize: dynamicSize,
                        repairDecision: repairDecision,
+                       reloadHash: reloadHash,
+                       mwFrameDecision: mwFrameDecision,
                        phoneCropTransform: phoneCropTransform,
                        resizeDecision: resizeDecision,
                        reconnectDecision: reconnectDecision };
@@ -1174,6 +1214,12 @@
           rect: phoneRect,
           autopairWhy: autopairWhy, attempts: autopairAttempts,
           pct: displayPct,
+          canvasW: (document.querySelector("canvas.stream-canvas") ||
+                    {}).width || 0,
+          canvasH: (document.querySelector("canvas.stream-canvas") ||
+                    {}).height || 0,
+          mwStep3: !!document.querySelector(
+            '.startup-step[data-step="3"].done'),
           noFrameMs: (typeof authReadySince !== "undefined" &&
                       authReadySince) ? Date.now() - authReadySince : 0,
           repairAttempts: (storeGet("fleet-repair-state") || {})

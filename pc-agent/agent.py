@@ -96,13 +96,25 @@ def find_game(system_id, game_id):
     return None, None
 
 
-def proc_running(name):
+def proc_state(name):
+    """True/False, or None when the probe itself failed.
+
+    Dec 31, 2026 5:47 PM false-stopped: a tasklist probe that timed
+    out under load returned False, status() cleared Android ownership,
+    readiness() synthesized "Android stopped" at 82%, and the overlay
+    latched that error even after Android reached ready. Unknown is
+    not dead: only an explicit False may declare a process gone.
+    """
     try:
         out = subprocess.run(["tasklist", "/FI", f"IMAGENAME eq {name}.exe", "/NH"],
                              capture_output=True, text=True, timeout=10).stdout
         return name.lower() in out.lower()
     except Exception:
-        return False
+        return None
+
+
+def proc_running(name):
+    return proc_state(name) is True
 
 
 def gpu_info():
@@ -465,7 +477,7 @@ def readiness():
     reconcile_readiness()
     data = _read_readiness_raw()
     if data and data.get("system") == "android" and data.get("ready") \
-            and not proc_running("qemu-system-x86_64"):
+            and proc_state("qemu-system-x86_64") is False:
         # Emulator died/was idle-stopped after readiness said ready:
         # never keep reporting ready, or the overlay leaves a live
         # host-desktop stream where Android used to be.
@@ -752,9 +764,9 @@ def android_health():
     if _health_cache["value"] and now - _health_cache["at"] < 10:
         return _health_cache["value"]
     storage = os.path.isdir(ANDROID_AVD)
-    qemu = proc_running("qemu-system-x86_64")
+    qemu = proc_state("qemu-system-x86_64")
     boot = None
-    if qemu and storage and os.path.exists(ANDROID_ADB):
+    if qemu is not False and storage and os.path.exists(ANDROID_ADB):
         try:
             out = subprocess.run(
                 [ANDROID_ADB, "shell", "getprop", "sys.boot_completed"],
@@ -767,10 +779,12 @@ def android_health():
     if not storage:
         state = "storage-missing"
         detail = "Y: SSD / AVD not visible"
-    elif not qemu:
+    elif qemu is False:
         state, detail = "off", None
     elif boot:
         state, detail = "running", None
+    elif qemu is None:
+        state, detail = "booting", "process probe timed out; guest not proven dead"
     elif age > 360:
         state = "hung"
         detail = f"boot_completed not set after {int(age // 60)} min"
@@ -813,7 +827,7 @@ def repair_decision(times, now):
 def repair(reason="retry"):
     adopted = maybe_adopt_android("repair")
     reconcile_readiness()
-    if not proc_running("qemu-system-x86_64"):
+    if proc_state("qemu-system-x86_64") is False:
         # Restarting Sunshine cannot revive a stopped emulator and
         # must not claim success over a host-desktop stream; the
         # parent relaunches Android instead.
@@ -927,7 +941,7 @@ def status():
                           "present": bool(path) and size > 0 and size >= expected,
                           "size": size, "expected": expected})
     health = android_health()
-    if STATE["running"] == "android/android16" and not health["qemu_running"]:
+    if STATE["running"] == "android/android16" and health["qemu_running"] is False:
         # Process gone (killed/crashed/SSD yanked): state must not
         # keep claiming Android is running.
         STATE["running"] = None
@@ -1399,11 +1413,12 @@ class Handler(BaseHTTPRequestHandler):
             # full /status scans GPU/Steam/displays and can time
             # out under load, which blocked Windows VM start.
             # This is one tasklist check; qemu is the truth.
-            qemu = proc_running("qemu-system-x86_64")
+            qemu = proc_state("qemu-system-x86_64")
             self._json({"ok": True, "running": STATE["running"],
                         "qemu_running": qemu,
                         "android_health": {
-                            "state": "running" if qemu else "off",
+                            "state": ("running" if qemu else
+                                      "off" if qemu is False else "booting"),
                             "qemu_running": qemu}})
         elif self.path == "/status":
             self._json(status())

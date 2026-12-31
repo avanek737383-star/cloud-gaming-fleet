@@ -267,7 +267,7 @@ async function claimPc() {
   }
 }
 async function relaunchAndroid() {
-  showReconnect("Android stopped \\u2014 launching it again\\u2026", false);
+  showReconnect("Android stopped \u2014 launching it again\u2026", false);
   if (!await claimPc()) {
     showReconnect("Windows VM could not be suspended, so Android " +
       "was not launched on top of it. Tap Retry to try again.", true);

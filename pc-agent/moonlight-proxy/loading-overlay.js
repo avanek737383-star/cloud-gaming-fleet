@@ -8,7 +8,7 @@
   // autopair loops hammered mint. One overlay per page, period.
   if (window.__fleetLoadingOverlay) return;
   window.__fleetLoadingOverlay = true;
-  var OVERLAY_VERSION = "1.0.60";
+  var OVERLAY_VERSION = "1.0.61";
 
   // Android portrait + direct touch (Andrew live test Dec 17, 2026):
   // MoonlightWeb's device size is forced landscape, so the virtual
@@ -277,6 +277,29 @@
     "window-missing": "Finding the phone window",
     stopped: "Android stopped"
   };
+  // Arrange cycles emulator/window/clutter/center/adb writes every
+  // loop; stage text must never walk backward (Dec 31, 2026 video:
+  // Centering -> Clearing -> Booting -> Phone window at 82%).
+  var STAGE_RANK = { "stopping-previous": 1, cooldown: 2, launching: 3,
+    starting: 4, "emulator-running": 5, "window-found": 6,
+    "clutter-hidden": 7, "centered-focused": 8, "adb-connected": 9,
+    "boot-completed": 10, ready: 11 };
+  function monotonicStage(current, next) {
+    if (!next) return current || "";
+    if (next === "stopped" || next === "window-missing" ||
+        next === "error") return next;
+    return (STAGE_RANK[next] || 0) >= (STAGE_RANK[current] || 0)
+      ? next : current;
+  }
+  function clearGateError() {
+    // A transient stopped/idle poll must not latch forever: later
+    // Android progress/ready is proof of life (Dec 31, 2026 82%).
+    gateError = null;
+    if (overlay) {
+      var btn = overlay.querySelector("#fleet-retry-gate");
+      if (btn) btn.remove();
+    }
+  }
 
   // Percent pacing (Andrew Dec 17, 2026): percent loaded to 95
   // super quick then hung -- resources + already-booted milestones
@@ -442,7 +465,11 @@
         if (d.system && !d.ready && age < 360) {
           gate = d;
           gatePct = Math.max(gatePct, Math.min(d.percent || 0, 95));
-          gateStage = d.stage || "";
+          gateStage = monotonicStage(gateStage, d.stage || "");
+          idleStreak = 0;
+          if (d.system === "android" && !d.error &&
+              d.stage !== "stopped" && d.stage !== "window-missing")
+            clearGateError();
           if (d.error) {
             gateError = d.error;
             if (fleetSystem === "android") showGateRetry();
@@ -450,7 +477,10 @@
           }
         } else if (!d.system && fleetSystem === "android") {
           idleStreak += 1;
-          if (idleStreak >= 2) {
+          // Idle/no-system is weak evidence (torn readiness read or
+          // a failed process probe): require ~8 s of it, and any
+          // later Android progress clears the error above.
+          if (idleStreak >= 8) {
             gate = d; gateStage = "stopped";
             gateError = "Android stopped — tap Retry to launch it again.";
             showGateRetry();
@@ -462,8 +492,7 @@
           idleStreak = 0; gate = null;
           if (d.ready && d.system) {
             gateStage = "ready";
-            if (!gateError || /Checking Android/.test(gateError))
-              gateError = null;
+            clearGateError();
             applyPhoneCrop();
           }
           maybeFinish();

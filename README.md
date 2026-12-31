@@ -64,6 +64,20 @@ and are copied to `Y:\CloudGaming\` on the PC.
 
 ## Version
 
+1.0.61 — Dec 31, 2026. False "Android stopped" at 82% (Modern
+Android v1.0.9). Andrew's 5:47 PM video cycled Centering/Clearing/
+Booting/Phone-window at 82%, declared Android stopped, and stayed
+stopped while arrange kept cycling and Android reached ready at
+5:48:09; Retry then showed literal \\u2014/\\u2026 text. Root chain:
+a tasklist probe timing out under load returned False, status
+cleared Android ownership (adoption logged 5:48:11), readiness
+synthesized stopped, and the overlay latched that gate error even
+after ready polls. Fixes: tri-state process probe (unknown is not
+dead; only explicit False declares stopped/off), overlay stage
+text monotonic, later Android progress/ready clears a transient
+stopped error and its Retry button, idle/no-system needs ~8 s
+before stopped, parent relaunch text unicode un-double-escaped.
+
 1.0.60 — Dec 31, 2026. iPhone Android repair loop (48/74/82/92%
 -> repairing -> repeat). Android itself booted in ~68 s and
 MoonlightWeb sent 640 frames to the iPhone, but the overlay's

@@ -234,7 +234,7 @@ def test_modern_android_standalone():
                   encoding="utf-8").read()
     assert "8143" in server and "8531" in server
     assert open(os.path.join(ROOT, "modern-android", "VERSION"),
-                encoding="utf-8").read().strip() == "1.0.8"
+                encoding="utf-8").read().strip() == "1.0.9"
     caddy = open(os.path.join(ROOT, "pc-agent", "moonlight-proxy",
                               "Caddyfile"), encoding="utf-8").read()
     assert "taile72a68.ts.net:8531" in caddy
@@ -723,7 +723,7 @@ def test_same_site_stream_and_static_sync_v1044():
     overlay = open(os.path.join(
         ROOT, "pc-agent/moonlight-proxy/loading-overlay.js"),
         encoding="utf-8").read()
-    assert 'OVERLAY_VERSION = "1.0.60"' in overlay
+    assert 'OVERLAY_VERSION = "1.0.61"' in overlay
     assert "ver: OVERLAY_VERSION" in overlay
     assert "urlPresetCount >= PRESET_CAP" in overlay
 
@@ -743,7 +743,7 @@ def test_mint_429_preserve_last_mint_v1045():
     assert "autopairRetryUntil" in overlay
     assert "autopairRetryUntil - now" in overlay
     assert open(os.path.join(ROOT, "VERSION"),
-                encoding="utf-8").read().strip() == "1.0.60"
+                encoding="utf-8").read().strip() == "1.0.61"
 
 
 
@@ -842,7 +842,7 @@ def test_orphan_adoption_and_repair_v1053():
     with tempfile.TemporaryDirectory() as tmp:
         saved = {k: getattr(agent, k) for k in
                  ("STATE_FILE", "READINESS", "GPU_FLAG", "ROOT",
-                  "proc_running")}
+                  "proc_running", "proc_state")}
         saved_state = dict(agent.STATE)
         saved_times = list(agent._REPAIR_TIMES)
         try:
@@ -851,6 +851,7 @@ def test_orphan_adoption_and_repair_v1053():
             agent.GPU_FLAG = os.path.join(tmp, "gpu-busy.flag")
             agent.ROOT = tmp
             agent.proc_running = lambda name: True
+            agent.proc_state = lambda name: True
             agent.STATE.update(running=None, since=None, adopted=False,
                                last_activity=now - 1586,
                                last_activity_reason="autopair")
@@ -974,8 +975,8 @@ def test_phone_only_dynamic_android_v1054():
     # Stopped emulator never reports ready; repair refuses to claim
     # a stream fix and tells the parent to relaunch Android.
     saved = {k: getattr(agent, k) for k in
-             ("READINESS", "proc_running", "maybe_adopt_android",
-              "reconcile_readiness")}
+             ("READINESS", "proc_running", "proc_state",
+              "maybe_adopt_android", "reconcile_readiness")}
     saved_state = dict(agent.STATE)
     try:
         with tempfile.TemporaryDirectory() as tmp:
@@ -986,6 +987,7 @@ def test_phone_only_dynamic_android_v1054():
                        "rect": {"x": 0, "y": 0, "w": 1, "h": 1}},
                       open(agent.READINESS, "w"))
             agent.proc_running = lambda name: False
+            agent.proc_state = lambda name: False
             agent.maybe_adopt_android = lambda *a, **k: False
             agent.reconcile_readiness = lambda *a, **k: None
             ready = agent.readiness()
@@ -1086,3 +1088,49 @@ def test_claim_async_single_flight_and_launch_idempotent():
     assert "launchInFlight" in app
     assert "api/claim/status" in app
     assert "suspending Windows VM" in app
+
+
+def test_false_stopped_probe_and_latch_v1061():
+    # Dec 31, 2026 5:47 PM video: 82% -> "Android stopped" while
+    # arrange kept cycling and Android reached ready at 5:48:09.
+    # A timed-out tasklist probe returned False, ownership was
+    # cleared, readiness synthesized stopped, overlay latched it.
+    import tempfile
+    import time as _time
+    import agent
+    saved = {k: getattr(agent, k) for k in
+             ("READINESS", "proc_state", "maybe_adopt_android",
+              "reconcile_readiness")}
+    saved_state = dict(agent.STATE)
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            agent.READINESS = os.path.join(tmp, "readiness.json")
+            json.dump({"system": "android", "game": "android16",
+                       "stage": "ready", "percent": 100, "ready": True,
+                       "at": _time.time(),
+                       "rect": {"x": 0, "y": 0, "w": 1, "h": 1}},
+                      open(agent.READINESS, "w"))
+            agent.maybe_adopt_android = lambda *a, **k: False
+            agent.reconcile_readiness = lambda *a, **k: None
+            agent.proc_state = lambda name: None  # probe timed out
+            ready = agent.readiness()
+            assert ready["stage"] == "ready" and ready["ready"], ready
+            agent.proc_state = lambda name: False  # proven dead
+            stopped = agent.readiness()
+            assert stopped["stage"] == "stopped" and not stopped["ready"]
+    finally:
+        for k, v in saved.items():
+            setattr(agent, k, v)
+        agent.STATE.clear()
+        agent.STATE.update(saved_state)
+    overlay = open(os.path.join(
+        ROOT, "pc-agent/moonlight-proxy/loading-overlay.js"),
+        encoding="utf-8").read()
+    assert "function monotonicStage" in overlay
+    assert "gateStage = monotonicStage(gateStage" in overlay
+    assert "function clearGateError" in overlay
+    assert "idleStreak >= 8" in overlay
+    parent = open(os.path.join(ROOT, "modern-android", "index.html"),
+                  encoding="utf-8").read()
+    assert r"Android stopped \\u2014" not in parent
+    assert r"Android stopped \u2014 launching it again\u2026" in parent

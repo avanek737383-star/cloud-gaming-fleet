@@ -234,7 +234,7 @@ def test_modern_android_standalone():
                   encoding="utf-8").read()
     assert "8143" in server and "8531" in server
     assert open(os.path.join(ROOT, "modern-android", "VERSION"),
-                encoding="utf-8").read().strip() == "1.0.6"
+                encoding="utf-8").read().strip() == "1.0.7"
     caddy = open(os.path.join(ROOT, "pc-agent", "moonlight-proxy",
                               "Caddyfile"), encoding="utf-8").read()
     assert "taile72a68.ts.net:8531" in caddy
@@ -743,7 +743,7 @@ def test_mint_429_preserve_last_mint_v1045():
     assert "autopairRetryUntil" in overlay
     assert "autopairRetryUntil - now" in overlay
     assert open(os.path.join(ROOT, "VERSION"),
-                encoding="utf-8").read().strip() == "1.0.58"
+                encoding="utf-8").read().strip() == "1.0.59"
 
 
 
@@ -1065,3 +1065,15 @@ def test_android_never_auto_launches_v1058():
     agent = open(os.path.join(ROOT, "pc-agent", "agent.py"), encoding="utf-8").read()
     assert "Explicit-intent gate" in agent
     assert "vmware-vmx" in watchdog and "qemu-system-x86_64" in watchdog
+
+
+def test_claim_async_single_flight_and_launch_idempotent():
+    srv = open(os.path.join(ROOT, "modern-android", "server.py"),
+               encoding="utf-8").read()
+    assert "def start_claim_job" in srv
+    assert "/api/claim/status" in srv
+    app = open(os.path.join(ROOT, "modern-android", "index.html"),
+               encoding="utf-8").read()
+    assert "launchInFlight" in app
+    assert "api/claim/status" in app
+    assert "suspending Windows VM" in app

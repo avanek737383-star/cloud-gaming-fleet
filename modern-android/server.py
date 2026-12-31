@@ -10,6 +10,7 @@ Local 127.0.0.1:8143, exposed tailnet-only via Tailscale Serve :8531.
 """
 import json
 import os
+import threading
 import time
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -48,7 +49,7 @@ def claim_pc():
     Returns (ok, detail). Unknown Windows state fails closed so we
     never stack emulator + VM and wedge FREEHPGAMER again."""
     windows = None
-    for _ in range(7):
+    for _ in range(30):
         try:
             status = _vm_json("/api/status", timeout=3)
         except Exception as exc:
@@ -70,6 +71,48 @@ def claim_pc():
     if result.get("ok"):
         return True, "Windows VM suspended"
     return False, result.get("error") or "Windows VM would not suspend"
+
+
+
+# Single-flight async claim job (Andrew Dec 30, 2026): suspending the
+# Windows VM can take ~40s+ (vmrun hard suspend writing state), and a
+# blocking POST through Tailscale Serve timed out as HTTP 504 while
+# repeated Launch clicks stacked more suspend attempts. Now POST
+# /api/claim starts (or joins) ONE job and returns immediately; the
+# page polls /api/claim/status and shows truthful elapsed progress.
+_claim_job = {"state": "idle", "detail": "", "started": 0.0,
+              "finished": 0.0, "ok": None}
+_claim_lock = threading.Lock()
+
+
+def _run_claim_job():
+    try:
+        ok, detail = claim_pc()
+    except Exception as exc:  # claim_pc is fail-closed; belt+braces
+        ok, detail = False, f"could not suspend Windows VM ({exc})"
+    with _claim_lock:
+        _claim_job.update(state="done", ok=ok, detail=detail,
+                          finished=time.time())
+
+
+def start_claim_job():
+    with _claim_lock:
+        if _claim_job["state"] == "running":
+            return dict(_claim_job)
+        _claim_job.update(state="running", ok=None,
+                          detail="suspending Windows VM if it is up",
+                          started=time.time(), finished=0.0)
+        snapshot = dict(_claim_job)
+    threading.Thread(target=_run_claim_job, daemon=True).start()
+    return snapshot
+
+
+def claim_job_status():
+    with _claim_lock:
+        snap = dict(_claim_job)
+    end = snap["finished"] or time.time()
+    snap["elapsed"] = round(end - snap["started"], 1) if snap["started"] else 0
+    return snap
 
 
 ICON = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">'
@@ -102,6 +145,8 @@ class Handler(BaseHTTPRequestHandler):
                        "text/html; charset=utf-8")
         elif path == "/config.json":
             self._send(json.dumps(CONFIG), "application/json")
+        elif path == "/api/claim/status":
+            self._send(json.dumps(claim_job_status()), "application/json")
         elif path == "/health":
             self._send(json.dumps({"ok": True, "service": "modern-android-vm",
                                    "version": VERSION}),
@@ -126,9 +171,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(404)
             self.end_headers()
             return
-        ok, detail = claim_pc()
-        self._send(json.dumps({"ok": ok, "detail": detail}),
-                   "application/json")
+        self._send(json.dumps(start_claim_job()), "application/json")
 
 
 if __name__ == "__main__":

@@ -240,10 +240,27 @@ function hideReconnect() {
 async function claimPc() {
   // Switching tenants stops the other one now (Andrew Dec 30):
   // claim suspends Windows before Android launches/resumes.
+  // Async single-flight job: suspend can take ~40s+, a blocking
+  // request 504'd and repeated clicks stacked suspends. Poll the
+  // job and show truthful elapsed progress instead.
   try {
-    const r = await (await fetch("api/claim", {method: "POST"})).json();
-    if (!r.ok) toast("Windows VM still running — " + r.detail);
-    return !!r.ok;
+    await fetch("api/claim", {method: "POST"});
+    const t0 = Date.now();
+    for (;;) {
+      const r = await (await fetch("api/claim/status")).json();
+      const secs = Math.round((Date.now() - t0) / 1000);
+      if (r.state === "done") {
+        if (!r.ok) toast("Windows VM still running — " + r.detail);
+        else if (secs > 2) toast("Windows VM suspended (" + secs + "s) — launching Android…");
+        return !!r.ok;
+      }
+      toast("Switching to Android — suspending Windows VM… " + secs + "s");
+      if (secs > 240) {
+        toast("Windows VM suspend is taking over 4 minutes — not stacking Android on it. Tap Launch to check again.");
+        return false;
+      }
+      await new Promise(res => setTimeout(res, 2000));
+    }
   } catch (e) {
     toast("Could not check Windows VM — not stacking Android on it");
     return false;
@@ -376,13 +393,27 @@ window.addEventListener("message", e => {
   }
 });
 $("reconnectRetry").onclick = () => {
+  if (launchInFlight) return;
+  launchInFlight = true;
   explicitAndroidSession = true;
   reconnectAttempts = 0;
-  if (androidStopped) relaunchAndroid();
-  else repairThenReload("parent-manual-retry");
+  const done = () => { launchInFlight = false; };
+  if (androidStopped) relaunchAndroid().finally(done);
+  else repairThenReload("parent-manual-retry").finally(done);
 };
 
+let launchInFlight = false;
 async function launch() {
+  if (launchInFlight) return;  // extra clicks join, never stack
+  launchInFlight = true;
+  $("launch").disabled = true;
+  try { await launchInner(); }
+  finally {
+    launchInFlight = false;
+    if (!streamOpen) $("launch").disabled = false;
+  }
+}
+async function launchInner() {
   explicitAndroidSession = true;
   // Same Aero window, always (Andrew Dec 29, 2026): the stream
   // embeds here and fits the window/orientation; no new tab.

@@ -1130,6 +1130,7 @@ def test_false_stopped_probe_and_latch_v1061():
     assert "gateStage = monotonicStage(gateStage" in overlay
     assert "function clearGateError" in overlay
     assert "idleStreak >= 8" in overlay
+    assert "d.at !== gateAt" in overlay
     parent = open(os.path.join(ROOT, "modern-android", "index.html"),
                   encoding="utf-8").read()
     assert r"Android stopped \\u2014" not in parent

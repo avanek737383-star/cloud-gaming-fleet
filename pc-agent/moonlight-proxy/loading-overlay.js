@@ -291,9 +291,13 @@
     return (STAGE_RANK[next] || 0) >= (STAGE_RANK[current] || 0)
       ? next : current;
   }
+  var gateAt = 0;
   function clearGateError() {
     // A transient stopped/idle poll must not latch forever: later
     // Android progress/ready is proof of life (Dec 31, 2026 82%).
+    // Pairing/other errors keep their own retry path.
+    if (gateError && !/Android stopped|Checking Android|Couldn/.test(gateError))
+      return;
     gateError = null;
     if (overlay) {
       var btn = overlay.querySelector("#fleet-retry-gate");
@@ -465,6 +469,10 @@
         if (d.system && !d.ready && age < 360) {
           gate = d;
           gatePct = Math.max(gatePct, Math.min(d.percent || 0, 95));
+          // New launch timestamp = new cycle: stage may restart;
+          // within one launch arrange cycles must not walk back.
+          if (d.at && gateAt && d.at !== gateAt) gateStage = "";
+          if (d.at) gateAt = d.at;
           gateStage = monotonicStage(gateStage, d.stage || "");
           idleStreak = 0;
           if (d.system === "android" && !d.error &&
@@ -491,6 +499,7 @@
         } else {
           idleStreak = 0; gate = null;
           if (d.ready && d.system) {
+            if (d.at) gateAt = d.at;
             gateStage = "ready";
             clearGateError();
             applyPhoneCrop();

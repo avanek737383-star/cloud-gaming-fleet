@@ -252,9 +252,29 @@ function Center-Phone($emu, $windows) {
         # 100%, no borders/desktop (Andrew Dec 17 + Dec 30, 2026).
         # Full Bounds (not WorkingArea) + ~4% oversize so title bar
         # / borders sit OFF-capture; only Android pixels remain.
+        # Jan 1, 2027 3:08 PM: the emulator window stayed portrait
+        # (550x1196) inside the landscape VD; asking for a landscape
+        # oversize made it shrink anchored at the left edge, then
+        # the recenter was ignored -- phone left, desktop right,
+        # fill attempts flashing. When window and capture aspects
+        # disagree, fit the window's OWN aspect inside the capture
+        # and center it; the overlay clips everything outside the
+        # phone rect to black, so no desktop shows either way.
         $wa = $screen.Bounds
-        $h = [int]($wa.Height * 1.04)
-        $w = [int]($wa.Width * 1.04)
+        $emuAspect = if ($emu.H -gt 0) { $emu.W / $emu.H } else { 0 }
+        $capAspect = $wa.Width / $wa.Height
+        if ($emuAspect -gt 0 -and
+            (($emuAspect -ge 1) -ne ($capAspect -ge 1))) {
+            if ($capAspect -gt $emuAspect) {
+                $h = [int]($wa.Height * 1.04); $w = [int]($h * $emuAspect)
+            } else {
+                $w = [int]($wa.Width * 1.04); $h = [int]($w / $emuAspect)
+            }
+            Log "aspect mismatch emu=$([math]::Round($emuAspect,3)) cap=$([math]::Round($capAspect,3)): fit window aspect ${w}x${h}, centered"
+        } else {
+            $h = [int]($wa.Height * 1.04)
+            $w = [int]($wa.Width * 1.04)
+        }
     } else {
         # Physical Display 1 fallback: portrait phone centered; the
         # overlay crops the stream to this rect (black bars, never
@@ -277,7 +297,7 @@ function Center-Phone($emu, $windows) {
         $scaleW = if ($actualW -gt 0) { $w / $actualW } else { 1 }
         $scaleH = if ($actualH -gt 0) { $h / $actualH } else { 1 }
         $scale = [math]::Max($scaleW, $scaleH)
-        if ($scale -gt 1.02 -and $scale -lt 3) {
+        if ($scale -gt 1.02 -and $scale -lt 1.6) {
             [void][FleetWin]::SetWindowPos($emu.Hwnd, [IntPtr]::Zero,
                 $wa.X, $wa.Y, [int]($w * $scale), [int]($h * $scale), 0x0040)
             Start-Sleep -Milliseconds 400
@@ -333,8 +353,22 @@ function Sync-AndroidSize($bounds) {
     # UI up in landscape (w ~2556 -> density ~994).
     $density = [int](560 * [math]::Min($w, $h) / 1440)
     if ($density -lt 200) { $density = 200 }
+    # Resume re-arms a fresh arrange process (lastWmAspect resets),
+    # which re-ran wm size and flashed the guest (Jan 1, 2027).
+    # Ask the guest what it already has; same size = no touch.
+    $cur = Invoke-Adb "-s emulator-5554 shell wm size" 8000
+    if ($cur -match "Override size: ${w}x${h}") {
+        $script:lastWmAspect = $aspect
+        Log "android display already ${w}x${h}; wm size skipped"
+        return $false
+    }
     $out = Invoke-Adb "-s emulator-5554 shell wm size ${w}x${h}" 8000
     $out2 = Invoke-Adb "-s emulator-5554 shell wm density $density" 8000
+    # Landscape size with portrait rotation letterboxes the launcher
+    # inside the window; match rotation to the capture shape.
+    $rot = if ($bounds.Width -gt $bounds.Height) { 1 } else { 0 }
+    [void](Invoke-Adb "-s emulator-5554 shell settings put system accelerometer_rotation 0" 8000)
+    [void](Invoke-Adb "-s emulator-5554 shell settings put system user_rotation $rot" 8000)
     $script:lastWmAspect = $aspect
     Log "android display resized wm size ${w}x${h} density $density for capture $($bounds.Width)x$($bounds.Height) ($out $out2)"
     return $true
@@ -467,14 +501,14 @@ while ((Get-Date) -lt $deadline) {
                         # per topology, then settled until topology
                         # changes. Best-fit accepted, no vibration.
                         if ($needsFill) { $script:offStreak++ } else { $script:offStreak = 0 }
-                        if ($script:offStreak -ge 3 -and $script:fillAttempts -lt 3 -and
+                        if ($script:offStreak -ge 3 -and $script:fillAttempts -lt 1 -and
                             ((Get-Date) - $script:lastFill).TotalSeconds -ge 15) {
                             $script:fillAttempts++; $script:offStreak = 0
                             $script:lastFill = Get-Date
-                            Log "fill recenter attempt $($script:fillAttempts)/3 sig=$($topo.Sig)"
+                            Log "fill recenter attempt $($script:fillAttempts)/1 sig=$($topo.Sig)"
                             $arranged = Center-Phone $emu $windows
                             Write-Ready 'ready' 100 $true $null (Get-RectFractions $arranged)
-                            if ($script:fillAttempts -ge 3) { Log 'guard settled: best-fit accepted, no recenter loop' }
+                            if ($script:fillAttempts -ge 1) { Log 'guard settled: best-fit accepted, no recenter loop' }
                         }
                         $fg = [FleetWin]::GetForegroundWindow()
                         if ($fg -ne $emu.Hwnd) {

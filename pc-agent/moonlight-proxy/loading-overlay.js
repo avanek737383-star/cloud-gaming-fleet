@@ -8,7 +8,7 @@
   // autopair loops hammered mint. One overlay per page, period.
   if (window.__fleetLoadingOverlay) return;
   window.__fleetLoadingOverlay = true;
-  var OVERLAY_VERSION = "1.0.63";
+  var OVERLAY_VERSION = "1.0.64";
 
   // Android portrait + direct touch (Andrew live test Dec 17, 2026):
   // MoonlightWeb's device size is forced landscape, so the virtual
@@ -1134,7 +1134,13 @@
              tx: viewport.width / 2 - cx * scale,
              ty: viewport.height / 2 - cy * scale };
   }
-  var cropSignature = "", lastCropCheckAt = 0;
+  var cropSignature = "", lastCropCheckAt = 0, cropExpected = "";
+  function phoneClipPath(rect) {
+    if (!rect) return "";
+    function pct(n) { return (Math.max(0, Math.min(1, n)) * 100).toFixed(3) + "%"; }
+    return "inset(" + pct(rect.y) + " " + pct(1 - rect.x - rect.w) +
+      " " + pct(1 - rect.y - rect.h) + " " + pct(rect.x) + ")";
+  }
   function applyPhoneCrop() {
     // After reveal the rect changes rarely (arrange guard writes
     // on shrink); checking at 150ms forever stole main-thread
@@ -1151,21 +1157,35 @@
                phoneRect.x, phoneRect.y, phoneRect.w, phoneRect.h,
                el.videoWidth || el.width || 0,
                el.videoHeight || el.height || 0].join("|");
-    if (sig === cropSignature) return;
+    // MoonlightWeb can reset the area style on resize/reconnect
+    // (Jan 1, 2027 video: rect was right, phone stayed left with
+    // the host desktop beside it). A matching signature is only
+    // settled while our transform + clip are still actually there.
+    if (sig === cropSignature && area.style.transform === cropExpected &&
+        area.style.clipPath === phoneClipPath(phoneRect)) return;
     // Measure untransformed, then apply (feedback loop otherwise).
     area.style.transform = "";
+    area.style.clipPath = "";
     area.style.transformOrigin = "0 0";
+    if (document.body) document.body.style.background = "#000";
     var media = mediaRectOf(el);
     var t = phoneCropTransform(
       { width: window.innerWidth, height: window.innerHeight },
       media, phoneRect);
+    // Clip to the phone rect ALWAYS (Jan 1, 2027): contain-scale
+    // alone leaves the host desktop visible beside a full-height
+    // portrait phone in a landscape window. The clip masks every
+    // non-Android pixel; black bars replace the desktop.
+    area.style.clipPath = phoneClipPath(phoneRect);
     if (!t || (Math.abs(t.scale - 1) < 0.02 &&
                Math.abs(t.tx) < 2 && Math.abs(t.ty) < 2)) {
+      cropExpected = "";
       cropSignature = sig;
       return;
     }
-    area.style.transform = "translate(" + t.tx + "px," + t.ty +
+    cropExpected = "translate(" + t.tx + "px," + t.ty +
       "px) scale(" + t.scale + ")";
+    area.style.transform = cropExpected;
     cropSignature = sig;
   }
   function isDesktopShortcut(e) {
@@ -1187,6 +1207,7 @@
                        reloadHash: reloadHash,
                        mwFrameDecision: mwFrameDecision,
                        phoneCropTransform: phoneCropTransform,
+                       phoneClipPath: phoneClipPath,
                        resizeDecision: resizeDecision,
                        reconnectDecision: reconnectDecision };
   }

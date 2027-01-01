@@ -60,7 +60,7 @@ assert.strictEqual(androidSettings.others_off, true);
 assert.strictEqual(androidSettings.touch_pad_mode, "never");
 assert.strictEqual(androidSettings.touch_sensitivity, 0.7);
 assert.strictEqual(androidSettings.hide_fs_handle, false);
-assert.strictEqual(androidSettings.stream_bitrate, 40000);
+assert.strictEqual(androidSettings.stream_bitrate, 24000);
 assert.strictEqual(androidSettings.stream_bitrate_auto, false);
 assert.strictEqual(androidSettings.stream_fps, 60);
 assert.strictEqual(androidSettings.video_enhancement, "off");
@@ -76,7 +76,7 @@ console.log("fleet settings preset ok");
 assert.strictEqual(m.phaseTarget(null, 0, 95, false), 19);
 assert.strictEqual(m.phaseTarget("stopping-previous", 10, 95, false), 35);
 assert.strictEqual(m.phaseTarget("starting", 55, 95, false), 58);
-assert.strictEqual(m.phaseTarget("boot-completed", 95, 95, false), 85);
+assert.strictEqual(m.phaseTarget("boot-completed", 95, 95, false), 87);
 assert.strictEqual(m.phaseTarget("ready", 100, 95, false), 92);
 assert.strictEqual(m.phaseTarget("ready", 100, 95, true), 100);
 assert.strictEqual(m.paceStep(0, 95, 150), 1);
@@ -209,4 +209,23 @@ assert.ok(Math.abs(phoneCx * crop.scale + crop.tx - 700) < 1);
 assert.ok(Math.abs(phoneCy * crop.scale + crop.ty - 400) < 1);
 assert.ok(436 * crop.scale <= 1400 && 824 * crop.scale <= 800);
 console.log("phone-only dynamic orientation ok");
+
+// Jan 1, 2027 stuck-at-82: creep must visibly move during the
+// ~27s guest boot (log: 82 at 14:02:36, still 82 at :46, 83 at
+// :56 under +1/15s). Now adb 80 +1/4s capped 85 (below boot 87),
+// boot 87 +1/4s capped 91, ready 92 +1/5s capped 98; monotonic.
+assert.strictEqual(m.phaseTarget("adb-connected", 93, 95, false, false, 0), 80);
+assert.strictEqual(m.phaseTarget("adb-connected", 93, 95, false, false, 8), 82);
+assert.strictEqual(m.phaseTarget("adb-connected", 93, 95, false, false, 20), 85);
+assert.strictEqual(m.phaseTarget("adb-connected", 93, 95, false, false, 120), 85);
+assert.strictEqual(m.phaseTarget("boot-completed", 95, 95, false, false, 0), 87);
+assert.strictEqual(m.phaseTarget("boot-completed", 95, 95, false, false, 16), 91);
+assert.strictEqual(m.phaseTarget("ready", 100, 95, false, false, 30), 98);
+let prev = 0;
+for (let age = 0; age <= 60; age += 2) {
+  const t = m.phaseTarget("adb-connected", 93, 95, false, false, age);
+  assert.ok(t >= prev && t < 87, "adb creep monotonic/capped " + t);
+  prev = t;
+}
+console.log("82 percent creep ok");
 process.exit(0);

@@ -291,9 +291,20 @@ function Center-Phone($emu, $windows) {
     [void][FleetWin]::SetWindowPos($emu.Hwnd, [IntPtr]::Zero, $x2, $y2, $actualW, $actualH, 0x0040)
     [void][FleetWin]::BringWindowToTop($emu.Hwnd)
     [void][FleetWin]::SetForegroundWindow($emu.Hwnd)
-    Start-Sleep -Milliseconds 300
+    Start-Sleep -Milliseconds 600
+    # Settle re-read (Jan 1, 2027 landscape borders): the emulator
+    # enforces its guest aspect AFTER SetWindowPos and shrinks
+    # back portrait-ish; the pre-shrink rect claimed full-frame
+    # in readiness, so the overlay never cropped and the host
+    # desktop showed beside Android. Report the settled truth.
+    $r2 = New-Object FleetWin+RECT
+    [void][FleetWin]::GetWindowRect($emu.Hwnd, [ref]$r2)
+    if (($r2.R - $r2.L) -gt 0 -and ($r2.B - $r2.T) -gt 0) {
+        $x2 = $r2.L; $y2 = $r2.T
+        $actualW = $r2.R - $r2.L; $actualH = $r2.B - $r2.T
+    }
     $fg = [FleetWin]::GetForegroundWindow()
-    Log "centered rect=$x2,$y2 ${actualW}x${actualH} work=$($wa.Width)x$($wa.Height) fgMatch=$($fg -eq $emu.Hwnd)"
+    Log "centered settled rect=$x2,$y2 ${actualW}x${actualH} work=$($wa.Width)x$($wa.Height) fgMatch=$($fg -eq $emu.Hwnd)"
     return [pscustomobject]@{ X = $x2; Y = $y2; W = $actualW; H = $actualH
         Bounds = $screen.Bounds
         WorkW = $wa.Width; WorkH = $wa.Height; Focused = ($fg -eq $emu.Hwnd) }
@@ -308,10 +319,10 @@ function Sync-AndroidSize($bounds) {
     # Android display itself (adb wm size) to the capture aspect:
     # width 1178 portrait, density scaled to keep UI size. Only
     # when aspect changes >2% (topology/rotation), never per loop.
-    if (-not $bounds -or $bounds.Width -le 0) { return }
+    if (-not $bounds -or $bounds.Width -le 0) { return $false }
     $aspect = $bounds.Width / $bounds.Height
     if ($script:lastWmAspect -gt 0 -and
-        [math]::Abs($aspect - $script:lastWmAspect) / $script:lastWmAspect -lt 0.02) { return }
+        [math]::Abs($aspect - $script:lastWmAspect) / $script:lastWmAspect -lt 0.02) { return $false }
     function Even($n) { return [int]([math]::Round($n / 2) * 2) }
     if ($bounds.Height -ge $bounds.Width) {
         $w = 1178; $h = Even (1178 / $aspect)
@@ -326,6 +337,7 @@ function Sync-AndroidSize($bounds) {
     $out2 = Invoke-Adb "-s emulator-5554 shell wm density $density" 8000
     $script:lastWmAspect = $aspect
     Log "android display resized wm size ${w}x${h} density $density for capture $($bounds.Width)x$($bounds.Height) ($out $out2)"
+    return $true
 }
 
 function Invoke-Adb($arguments, $timeoutMs = 5000) {
@@ -344,6 +356,7 @@ Write-Ready 'starting' 55 $false $null
 $booted = $false; $arranged = $null; $lastArrange = [DateTime]::MinValue
 $script:lastTopo = ''; $script:lastFill = [DateTime]::MinValue
 $script:fillAttempts = 0; $script:offStreak = 0
+$script:lastRectSig = ''; $script:lastRectWrite = [DateTime]::MinValue
 while ((Get-Date) -lt $deadline) {
     if (Superseded) { Log 'superseded by newer launch; exiting'; exit 0 }
     $proc = Get-Process qemu-system-x86_64 -ErrorAction SilentlyContinue
@@ -365,6 +378,16 @@ while ((Get-Date) -lt $deadline) {
         $devices = Invoke-Adb 'devices' 5000
         if ($devices -match 'emulator-5554\s+device') {
             Write-Ready 'adb-connected' 93 $false $null
+            # Guest shape BEFORE reveal (Jan 1, 2027): wm size used
+            # to sync only in the post-ready guard, ~4s after the
+            # curtain lifted on a portrait guest in a landscape
+            # window (borders/desktop). Sync as soon as adb answers.
+            if ($emu) {
+                $capEarly = Get-CaptureScreen $emu
+                if ($script:captureIsVd) {
+                    [void](Sync-AndroidSize $capEarly.Bounds)
+                }
+            }
             $done = Invoke-Adb '-s emulator-5554 shell getprop sys.boot_completed' 6000
             $anim = Invoke-Adb '-s emulator-5554 shell getprop init.svc.bootanim' 6000
             Log "boot_completed='$done' bootanim='$anim'"
@@ -379,6 +402,10 @@ while ((Get-Date) -lt $deadline) {
         $emu = $windows | Where-Object { $_.Title -match '^Android Emulator' -and $_.W -gt 200 -and $_.H -gt 200 } |
             Select-Object -First 1
         if ($emu) {
+            $capFinal = Get-CaptureScreen $emu
+            if ($script:captureIsVd -and (Sync-AndroidSize $capFinal.Bounds)) {
+                Start-Sleep -Milliseconds 800  # guest resize settles
+            }
             $arranged = Center-Phone $emu $windows
             if ($arranged.Focused) {
                 Write-Ready 'ready' 100 $true $null (Get-RectFractions $arranged)
@@ -417,7 +444,14 @@ while ((Get-Date) -lt $deadline) {
                         }
                         $needsFill = $false
                         if ($topo.Capture) {
-                            Sync-AndroidSize $topo.Capture.Bounds
+                            if (Sync-AndroidSize $topo.Capture.Bounds) {
+                                # Guest aspect just changed: the window
+                                # may fill now; re-arm fill attempts.
+                                $script:fillAttempts = 0
+                                $script:offStreak = 0
+                                $script:lastFill = [DateTime]::MinValue
+                                Start-Sleep -Milliseconds 800
+                            }
                             $pwa = $topo.Capture.Bounds
                             $cx = $emu.L + $emu.W / 2; $cy = $emu.T + $emu.H / 2
                             if ($cx -lt $pwa.X -or $cx -gt $pwa.X + $pwa.Width -or
@@ -454,6 +488,26 @@ while ((Get-Date) -lt $deadline) {
                             # half the vibration fight (Dec 17, 2026).
                             [void][FleetWin]::BringWindowToTop($emu.Hwnd)
                             [void][FleetWin]::SetForegroundWindow($emu.Hwnd)
+                        }
+                        # Truthful rect follow (Jan 1, 2027): if the
+                        # emulator shrank after settle, readiness
+                        # must say so (throttled) so the overlay
+                        # crops to Android only -- never desktop.
+                        if ($topo.Capture) {
+                            $liveRect = Get-RectFractions ([pscustomobject]@{
+                                X = $emu.L; Y = $emu.T; W = $emu.W; H = $emu.H
+                                Bounds = $topo.Capture.Bounds })
+                            $rectSig = "$($liveRect.x),$($liveRect.y),$($liveRect.w),$($liveRect.h)"
+                            if ($rectSig -ne $script:lastRectSig -and
+                                ((Get-Date) - $script:lastRectWrite).TotalSeconds -ge 5) {
+                                $script:lastRectSig = $rectSig
+                                $script:lastRectWrite = Get-Date
+                                $arranged = [pscustomobject]@{
+                                    X = $emu.L; Y = $emu.T; W = $emu.W; H = $emu.H
+                                    Bounds = $topo.Capture.Bounds }
+                                Write-Ready 'ready' 100 $true $null $liveRect
+                                Log "rect follow $rectSig emu=$($emu.L),$($emu.T) $($emu.W)x$($emu.H)"
+                            }
                         }
                         $clip = New-Object FleetWin+RECT
                         $clip.L = $arranged.X; $clip.T = $arranged.Y

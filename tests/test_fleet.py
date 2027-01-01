@@ -234,7 +234,7 @@ def test_modern_android_standalone():
                   encoding="utf-8").read()
     assert "8143" in server and "8531" in server
     assert open(os.path.join(ROOT, "modern-android", "VERSION"),
-                encoding="utf-8").read().strip() == "1.0.11"
+                encoding="utf-8").read().strip() == "1.0.12"
     caddy = open(os.path.join(ROOT, "pc-agent", "moonlight-proxy",
                               "Caddyfile"), encoding="utf-8").read()
     assert "taile72a68.ts.net:8531" in caddy
@@ -723,7 +723,7 @@ def test_same_site_stream_and_static_sync_v1044():
     overlay = open(os.path.join(
         ROOT, "pc-agent/moonlight-proxy/loading-overlay.js"),
         encoding="utf-8").read()
-    assert 'OVERLAY_VERSION = "1.0.62"' in overlay
+    assert 'OVERLAY_VERSION = "1.0.63"' in overlay
     assert "ver: OVERLAY_VERSION" in overlay
     assert "urlPresetCount >= PRESET_CAP" in overlay
 
@@ -743,7 +743,7 @@ def test_mint_429_preserve_last_mint_v1045():
     assert "autopairRetryUntil" in overlay
     assert "autopairRetryUntil - now" in overlay
     assert open(os.path.join(ROOT, "VERSION"),
-                encoding="utf-8").read().strip() == "1.0.62"
+                encoding="utf-8").read().strip() == "1.0.63"
 
 
 
@@ -1172,3 +1172,42 @@ def test_android_capture_display_and_claim_truth_jan1():
                encoding="utf-8").read()
     assert "suspending Windows VM if it is up" not in app
     assert "Checking Windows VM" in app
+
+
+def test_android_fill_input_latency_jan1():
+    # Andrew Jan 1, 2027 2:02 PM Mac landscape video: Android not
+    # border-to-border (borders/desktop), swipes delayed, scroll
+    # gain huge, stuck 82%. Log proof: VD 1752x1178, guest wm
+    # size synced only AFTER ready reveal; overlay v1.0.62 live
+    # with 82% for ~20s (+1/15s creep read as stuck).
+    overlay = open(os.path.join(
+        ROOT, "pc-agent/moonlight-proxy/loading-overlay.js"),
+        encoding="utf-8").read()
+    assert "fleet-android-input" in overlay
+    assert "touch-action:none" in overlay
+    assert "next.stream_bitrate = 24000" in overlay
+    # Confinement fast path: no per-move reflow when full-frame.
+    assert "phoneRect.w >= 0.999" in overlay
+    assert "mediaCacheAt" in overlay
+    arrange = open(os.path.join(ROOT, "pc-agent", "arrange-android.ps1"),
+                   encoding="utf-8").read()
+    assert "centered settled rect" in arrange
+    assert "Guest shape BEFORE reveal" in arrange
+    assert "rect follow" in arrange
+    # Guest sync precedes the ready reveal in the boot branch.
+    boot_branch = arrange[arrange.index("Write-Ready 'boot-completed'"):]
+    assert boot_branch.index("Sync-AndroidSize $capFinal.Bounds") < \
+        boot_branch.index("Write-Ready 'ready'")
+    apply = open(os.path.join(
+        ROOT, "pc-agent/moonlight-proxy/apply-loading-overlay.ps1"),
+        encoding="utf-8").read()
+    assert "fleet-android-wheel-gain" in apply
+    assert "fleetGain = 0.25" in apply
+    assert "fleet-android-scroll-gain" in apply
+    assert "fleet-android-tap-threshold" in apply
+    assert "static $name synced" in apply or "hash mismatch after sync" in apply
+    app = open(os.path.join(ROOT, "modern-android", "index.html"),
+               encoding="utf-8").read()
+    # Edge-to-edge iframe both orientations; no portrait column.
+    assert "calc(100dvh * 9 / 19.5)" not in app
+    assert "#streamWrap iframe { border:0" in app

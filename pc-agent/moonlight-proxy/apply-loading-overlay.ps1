@@ -104,3 +104,112 @@ if ($code -notmatch 'fleet-contain-media-rect') {
 } else {
     Write-Host "fleet contain media-rect patch already present"
 }
+
+# Android wheel/scroll gain + drag threshold (Andrew Jan 1, 2027
+# Mac landscape video: "scroll gain way too much movement for
+# little scrolling", swipes delayed). A small trackpad swipe is
+# 100-300 browser px = 1-3 full wheel notches into the emulator,
+# which Android reads as a page fling. When the overlay sets
+# fleet-android-input=1 (Android only, any pointer), desktop
+# wheel travel scales x0.25, two-finger touch scroll drops from
+# scale 4 to 1 (one-finger touch-screen 1.5 -> 0.75; the real
+# drag patch bypasses wheel for one finger anyway), and the
+# tap-vs-drag threshold drops 10px -> 4px so a swipe engages
+# immediately instead of after 10px of dead travel. Other
+# systems (games/desktop) keep upstream gains untouched.
+# Idempotent via markers; fails loudly if upstream shape changes.
+$svWheel = Join-Path $frontend "js\ui\StreamView.js"
+$code = Get-Content $svWheel -Raw
+if ($code -notmatch 'fleet-android-wheel-gain') {
+    $anchor = @'
+        if (d.deltaY)
+            this._sendWheel('mousewheel', StreamView._wheelNotches(-d.deltaY, d.deltaMode), 'y');
+        // Horizontal wheel (trackpad swipe, tilt wheel): browser deltaX is
+        // positive scrolling right, same sign as the host's hscroll event.
+        if (d.deltaX)
+            this._sendWheel('mousehwheel', StreamView._wheelNotches(d.deltaX, d.deltaMode), 'x');
+'@
+    $patch = @'
+        // fleet-android-wheel-gain: emulator wheel x0.25 (Jan 1, 2027).
+        let fleetGain = 1;
+        try { if (localStorage.getItem('fleet-android-input') === '1') fleetGain = 0.25; } catch (e) {}
+        if (d.deltaY)
+            this._sendWheel('mousewheel', StreamView._wheelNotches(-d.deltaY, d.deltaMode) * fleetGain, 'y');
+        // Horizontal wheel (trackpad swipe, tilt wheel): browser deltaX is
+        // positive scrolling right, same sign as the host's hscroll event.
+        if (d.deltaX)
+            this._sendWheel('mousehwheel', StreamView._wheelNotches(d.deltaX, d.deltaMode) * fleetGain, 'x');
+'@
+    if (-not $code.Contains($anchor.TrimEnd())) { throw "StreamView wheel anchor not found; wheel-gain patch NOT applied" }
+    $code = $code.Replace($anchor.TrimEnd(), $patch.TrimEnd())
+    Copy-Item $svWheel "$svWheel.bak-fleet-wheel" -Force
+    Set-Content $svWheel $code -NoNewline -Encoding UTF8
+    Write-Host "fleet android wheel-gain patch applied"
+} else {
+    Write-Host "fleet android wheel-gain patch already present"
+}
+$code = Get-Content $svWheel -Raw
+if ($code -notmatch 'fleet-android-tap-threshold') {
+    $anchor = "        this._touchTapThreshold = 10; // px max distance for a tap (vs drag)"
+    $patch = "        this._touchTapThreshold = (function(){ try { return localStorage.getItem('fleet-android-drag') === '1' ? 4 : 10; } catch (e) { return 10; } })(); // fleet-android-tap-threshold px max distance for a tap (vs drag)"
+    if (-not $code.Contains($anchor)) { throw "StreamView tap-threshold anchor not found; patch NOT applied" }
+    $code = $code.Replace($anchor, $patch)
+    Set-Content $svWheel $code -NoNewline -Encoding UTF8
+    Write-Host "fleet android tap-threshold patch applied"
+} else {
+    Write-Host "fleet android tap-threshold patch already present"
+}
+$svTouch = Join-Path $frontend "js\ui\StreamViewTouch.js"
+$code = Get-Content $svTouch -Raw
+if ($code -notmatch 'fleet-android-scroll-gain') {
+    $anchor = @'
+    _curScrollScale() {
+        return this._touchScreen && this._touchMaxFingers === 1
+            ? this._touchScrollScale
+            : this._scrollScale;
+    }
+'@
+    $patch = @'
+    _curScrollScale() {
+        // fleet-android-scroll-gain: two-finger 4 -> 1, touch 1.5 -> 0.75.
+        let fleetAndroid = false;
+        try { fleetAndroid = localStorage.getItem('fleet-android-input') === '1'; } catch (e) {}
+        if (fleetAndroid)
+            return this._touchScreen && this._touchMaxFingers === 1 ? 0.75 : 1;
+        return this._touchScreen && this._touchMaxFingers === 1
+            ? this._touchScrollScale
+            : this._scrollScale;
+    }
+'@
+    if (-not $code.Contains($anchor.TrimEnd())) { throw "StreamViewTouch scroll-scale anchor not found; patch NOT applied" }
+    $code = $code.Replace($anchor.TrimEnd(), $patch.TrimEnd())
+    Copy-Item $svTouch "$svTouch.bak-fleet-scroll" -Force
+    Set-Content $svTouch $code -NoNewline -Encoding UTF8
+    Write-Host "fleet android scroll-gain patch applied"
+} else {
+    Write-Host "fleet android scroll-gain patch already present"
+}
+
+# Sync patched StreamView/StreamViewTouch into the Caddy static
+# copy + pre-gzipped twins, hash-verified (same Dec 22 split-brain
+# lesson as fleet-loading.js: Caddy serves static, not Program
+# Files, so a frontend-only patch never reaches the browser).
+$staticUi = Join-Path $PSScriptRoot "static\js\ui"
+if (Test-Path $staticUi) {
+    Add-Type -AssemblyName System.IO.Compression
+    foreach ($name in @("StreamView.js", "StreamViewTouch.js")) {
+        $srcFile = Join-Path $frontend "js\ui\$name"
+        $dstFile = Join-Path $staticUi $name
+        Copy-Item $srcFile $dstFile -Force
+        $gzPath = "$dstFile.gz"
+        $inS = [System.IO.File]::OpenRead($srcFile)
+        $outS = [System.IO.File]::Create($gzPath)
+        $gzip = New-Object System.IO.Compression.GZipStream($outS, [System.IO.Compression.CompressionLevel]::Optimal)
+        $inS.CopyTo($gzip)
+        $gzip.Dispose(); $outS.Dispose(); $inS.Dispose()
+        $servedHash = (Get-FileHash $dstFile -Algorithm SHA256).Hash
+        $srcHash = (Get-FileHash $srcFile -Algorithm SHA256).Hash
+        if ($servedHash -ne $srcHash) { throw "static $name hash mismatch after sync" }
+        Write-Host "fleet static $name synced"
+    }
+}

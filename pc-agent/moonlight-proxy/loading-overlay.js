@@ -8,7 +8,7 @@
   // autopair loops hammered mint. One overlay per page, period.
   if (window.__fleetLoadingOverlay) return;
   window.__fleetLoadingOverlay = true;
-  var OVERLAY_VERSION = "1.0.62";
+  var OVERLAY_VERSION = "1.0.63";
 
   // Android portrait + direct touch (Andrew live test Dec 17, 2026):
   // MoonlightWeb's device size is forced landscape, so the virtual
@@ -70,9 +70,12 @@
       next.touch_sensitivity = coarse ? 0.7 : 1;
       // Native portrait, no upscale blur (Andrew Dec 17, 2026):
       // custom 1178x2556 is exact on VD; named fps+size exempt
-      // pixel-budget downscale; high bitrate, enhancement off.
+      // pixel-budget downscale; enhancement off. Bitrate 24 Mbps
+      // (Jan 1, 2027 swipe lag): 40 Mbps at 1752x1178/60 queued
+      // encode/decode behind the gesture; 24 still leaves UI text
+      // clean on HEVC/H.264 and shortens the input->photon path.
       next.stream_fps = 60;
-      next.stream_bitrate = 40000;
+      next.stream_bitrate = 24000;
       next.stream_bitrate_auto = false;
       next.video_enhancement = "off";
       next.power_save = false;
@@ -217,6 +220,14 @@
       localStorage.setItem("fleet-android-drag", "1");
     else if (fleetSystem)
       localStorage.removeItem("fleet-android-drag");
+    // Any-pointer Android input flag (Jan 1, 2027): patched
+    // StreamView/StreamViewTouch read it per wheel/scroll event to
+    // scale Mac trackpad wheel + two-finger scroll down for the
+    // emulator (a small swipe was flinging Android pages).
+    if (fleetSystem === "android")
+      localStorage.setItem("fleet-android-input", "1");
+    else if (fleetSystem)
+      localStorage.removeItem("fleet-android-input");
   } catch (e) {}
   // No touch-controls help slide (Andrew: "we don't need this
   // overlay") -- direct touch needs no gesture legend over the phone.
@@ -232,6 +243,10 @@
         ".stream-header{display:none!important}" +
         ".stream-overlay{background:#000!important}" +
         ".stream-canvas-area{position:absolute!important;inset:0!important}" +
+        // touch-action none: browser gesture/scroll chaining must
+        // never sit between finger and emulator (swipe delay).
+        ".stream-canvas-area,.stream-video,.stream-canvas{touch-action:none!important}" +
+        "html,body{overscroll-behavior:none!important}" +
         ".stream-video,.stream-canvas{width:100%!important;height:100%!important;object-fit:contain!important}" : "");
     (document.head || document.documentElement).appendChild(hideStyle);
   } catch (e) {}
@@ -316,7 +331,7 @@
   var displayPct = 0, pairingPhase = false, repairingPhase = false,
       lastPaceAt = 0;
   var authChecked = false, authOk = false, authCheckedAt = 0;
-  function phaseTarget(stage, gatePercent, resourcePct, hasVideo, authReady) {
+  function phaseTarget(stage, gatePercent, resourcePct, hasVideo, authReady, ageOverrideS) {
     if (hasVideo) return 100;
     var load = Math.min(20, Math.round((resourcePct || 0) * 0.2));
     // Dec 30, 2026 19% park: auth was fine and the host was ready,
@@ -331,21 +346,28 @@
     if (lifecycle[stage]) return lifecycle[stage];
     var android = { starting: 58, "emulator-running": 65,
                     "window-found": 70, "clutter-hidden": 74,
-                    "centered-focused": 78, "adb-connected": 82,
-                    "boot-completed": 85 };
+                    "centered-focused": 76, "adb-connected": 80,
+                    "boot-completed": 87 };
     if (android[stage]) {
-      // Long real waits (guest boot at adb-connected, Jan 1 2027
-      // stuck-at-82) creep within the phase cap by elapsed time:
-      // visibly alive, never claiming the next milestone.
-      var ageS = gateStageSince ? (Date.now() - gateStageSince) / 1000 : 0;
-      var cap = stage === "adb-connected" ? 84 :
-                stage === "boot-completed" ? 90 : android[stage];
-      return Math.min(cap, android[stage] + Math.floor(ageS / 15));
+      // Long real waits creep within the phase cap by elapsed
+      // time: visibly alive, never claiming the next milestone.
+      // Jan 1, 2027 log proof: overlay v1.0.62 WAS live and 82%
+      // sat 14:02:36->14:02:46, reaching only 83 by :56 (+1/15s
+      // read as stuck). Now +1/4s at adb/boot, caps below the
+      // next milestone, so a ~27s guest boot visibly advances
+      // 80->85 before boot-completed lands at 87.
+      var ageS = typeof ageOverrideS === "number" ? ageOverrideS :
+        (gateStageSince ? (Date.now() - gateStageSince) / 1000 : 0);
+      var cap = stage === "adb-connected" ? 85 :
+                stage === "boot-completed" ? 91 :
+                stage === "centered-focused" ? 79 : android[stage];
+      var stepS = cap > android[stage] ? 4 : 15;
+      return Math.min(cap, android[stage] + Math.floor(ageS / stepS));
     }
     if (stage === "ready") {
-      var readyAgeS = gateStageSince ?
-        (Date.now() - gateStageSince) / 1000 : 0;
-      return Math.min(98, 92 + Math.floor(readyAgeS / 10));
+      var readyAgeS = typeof ageOverrideS === "number" ? ageOverrideS :
+        (gateStageSince ? (Date.now() - gateStageSince) / 1000 : 0);
+      return Math.min(98, 92 + Math.floor(readyAgeS / 5));
     }
     return Math.max(load, Math.min(85, gatePercent || 0));
   }
@@ -430,6 +452,12 @@
         var age = Date.now() / 1000 - (d.at || 0);
         confineSystem = (d.system && CONFINED[d.system]) ? d.system
           : (fleetSystem === "android" ? "android" : null);
+        try {
+          if (d.system === "android")
+            localStorage.setItem("fleet-android-input", "1");
+          else if (d.system)
+            localStorage.removeItem("fleet-android-input");
+        } catch (e) {}
         if (d.system && d.system !== fleetSystem) {
           // Direct resume (no hub hash): settings were read at page
           // load, so preset for the live system and reload -- capped.
@@ -1106,8 +1134,13 @@
              tx: viewport.width / 2 - cx * scale,
              ty: viewport.height / 2 - cy * scale };
   }
-  var cropSignature = "";
+  var cropSignature = "", lastCropCheckAt = 0;
   function applyPhoneCrop() {
+    // After reveal the rect changes rarely (arrange guard writes
+    // on shrink); checking at 150ms forever stole main-thread
+    // time from decode/input. 1s is plenty post-reveal.
+    if (done && Date.now() - lastCropCheckAt < 1000) return;
+    lastCropCheckAt = Date.now();
     if (fleetSystem !== "android" || !phoneRect || !document.querySelector)
       return;
     var area = document.querySelector(".stream-canvas-area");
@@ -1176,15 +1209,28 @@
     return document.querySelector("video") ||
            document.querySelector("canvas");
   }
+  var mediaCacheAt = 0, mediaCacheRect = null;
   function confinePointer(e) {
     if (!confineSystem || confineSystem !== "android") return;
+    // Fast path (Jan 1, 2027 swipe lag): full-frame VD rect means
+    // every point is inside by definition. The old handler ran
+    // querySelector + getBoundingClientRect (forced reflow) on
+    // EVERY pointermove/mousemove/touchmove, competing with video
+    // decode on the main thread between finger and emulator.
+    if (phoneRect && phoneRect.x <= 0.001 && phoneRect.y <= 0.001 &&
+        phoneRect.w >= 0.999 && phoneRect.h >= 0.999) return;
     if (e.target && e.target.closest &&
         e.target.closest("button,header,a,input,select,#fleet-loading,#fleet-reconnect,#fleet-controls"))
       return;  // overlay/MoonlightWeb controls stay usable
     if (!phoneRect || stoppedShown) {
       e.preventDefault(); e.stopPropagation(); return;
     }
-    var media = mediaRectOf(streamEl());
+    var nowMs = Date.now();
+    if (!mediaCacheRect || nowMs - mediaCacheAt > 250) {
+      mediaCacheRect = mediaRectOf(streamEl());
+      mediaCacheAt = nowMs;
+    }
+    var media = mediaCacheRect;
     var x = e.clientX, y = e.clientY;
     if (e.touches && e.touches[0]) { x = e.touches[0].clientX; y = e.touches[0].clientY; }
     if (typeof x !== "number") return;
@@ -1292,14 +1338,22 @@
     diagBeacon(done ? "heartbeat" : "tick");
   }, 10000);
   var watcher = setInterval(function () {
+    if (done) {
+      // Revealed: only stopped-detection (2s poll), crop follow
+      // (1s throttle inside) and controls. No build/auth/render
+      // churn competing with swipe input + decode (Jan 1, 2027).
+      if (Date.now() - gateCheckedAt > 2000) pollGate();
+      if (gateStage === "ready") applyPhoneCrop();
+      showFleetControls();
+      return;
+    }
     build();
     checkAuth();
     if (checkRefusal()) return;
     if (ready()) streamReady = true;
-    if (Date.now() - gateCheckedAt > (done ? 2000 : 1000)) pollGate();
+    if (Date.now() - gateCheckedAt > 1000) pollGate();
     if (gateStage === "ready") applyPhoneCrop();
     maybeFinish();
-    if (done) showFleetControls();
     render();
   }, 150);
   // Honest timeout: never sit at a fake percent forever.

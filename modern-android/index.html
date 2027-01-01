@@ -80,12 +80,12 @@
      portrait keeps a phone-shaped column, landscape fills. */
   #streamWrap { position:fixed; inset:0; background:#000; z-index:5;
     display:flex; align-items:center; justify-content:center; }
+  /* Edge-to-edge both orientations (Jan 1, 2027): the stream is
+     dynamically sized to this window's aspect, so the iframe is
+     always the whole window -- the old portrait 9/19.5 column
+     left side borders on any wider portrait window. */
   #streamWrap iframe { border:0; background:#000;
     width:100%; height:100%; }
-  @media (orientation:portrait) {
-    #streamWrap iframe { width:min(100vw, calc(100dvh * 9 / 19.5));
-      height:100dvh; }
-  }
   #streamBar { position:fixed; top:calc(env(safe-area-inset-top,0px) + 8px);
     left:10px; z-index:6; display:flex; gap:8px; }
   #reconnect { position:fixed; inset:0; z-index:7; background:#05080b;

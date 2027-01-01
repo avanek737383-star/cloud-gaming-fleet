@@ -303,15 +303,18 @@ async function claimPc() {
       const secs = Math.round((Date.now() - t0) / 1000);
       if (r.state === "done") {
         if (!r.ok) toast("Windows VM still running — " + r.detail);
-        else if (secs > 2) toast("Windows VM suspended (" + secs + "s) — launching Android…");
+        else if (r.detail === "Windows VM suspended")
+          toast("Windows VM suspended (" + secs + "s) — launching Android…");
         return !!r.ok;
       }
-      toast("Switching to Android — suspending Windows VM… " + secs + "s");
+      toast(r.detail === "suspending Windows VM"
+        ? "Switching to Android — suspending Windows VM… " + secs + "s"
+        : "Checking Windows VM… " + secs + "s");
       if (secs > 240) {
         toast("Windows VM suspend is taking over 4 minutes — not stacking Android on it. Tap Launch to check again.");
         return false;
       }
-      await new Promise(res => setTimeout(res, 2000));
+      await new Promise(res => setTimeout(res, 500));
     }
   } catch (e) {
     toast("Could not check Windows VM — not stacking Android on it");
@@ -470,13 +473,14 @@ async function launchInner() {
   // Same Aero window, always (Andrew Dec 29, 2026): the stream
   // embeds here and fits the window/orientation; no new tab.
   const health = window._health || {};
-  toast("Switching to Android — suspending Windows VM if it is up…");
+  toast("Checking Windows VM…");
   if (!await claimPc()) return;
   if (running === "android/android16" && health.state !== "hung") {
-    showStream();
-    // Resume still tells the agent: it re-arms the arrange/
-    // confinement guard for the current window topology instead
-    // of trusting a stale guard/rect from the last session.
+    // Resume tells the agent FIRST: it re-arms arrange/confinement
+    // and writes a fresh not-ready readiness, so the overlay
+    // curtain holds until the emulator is verified on the capture
+    // display (Jan 1, 2027: stale ready=100 revealed the host
+    // desktop while the emulator sat on the physical panel).
     try {
       await fetch(cfg.agent_url + "/launch", {
         method: "POST", headers: {"Content-Type": "application/json"},
@@ -484,6 +488,7 @@ async function launchInner() {
         body: JSON.stringify({system: cfg.system, game: cfg.game,
                               cold: false, explicit: true})});
     } catch (e) {}
+    showStream();
     return;
   }
   const cold = running === "android/android16" && health.state === "hung";

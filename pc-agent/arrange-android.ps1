@@ -166,17 +166,31 @@ function Hide-Clutter($windows) {
     return $hidden
 }
 
+$script:captureIsVd = $false
+function Test-PhysicalScreen($screen) {
+    # FREEHPGAMER physical panel: 1920x1080 at 125% = 1536x864 logical.
+    $b = $screen.Bounds
+    return (($b.Width -eq 1536 -and $b.Height -eq 864) -or
+            ($b.Width -eq 1920 -and $b.Height -eq 1080))
+}
 function Get-CaptureScreen($emu) {
-    # Sunshine virtual display = the non-primary screen MoonlightWeb
-    # attaches at the client's window shape, portrait OR landscape
-    # (Andrew Dec 30, 2026: Aero window landscape -> Android itself
-    # landscape, phone-only; portrait -> portrait). No VD (fallback
-    # Display 1 capture) keeps the emulator's own screen and the
-    # overlay crops to the phone rect so no desktop shows.
+    # MoonlightWeb attaches the virtual display at the client's
+    # window shape AND makes it primary (0,0); the physical panel
+    # shifts negative. Jan 1, 2027 Mac landscape: VD 2342x1178 at
+    # 0,0, physical 1536x864 at -1920 -- the old "non-primary = VD"
+    # rule moved the emulator onto the physical display while
+    # Sunshine captured the empty VD desktop (icons, UAC, clickable
+    # host). Capture = the screen that is not the physical panel;
+    # if sizes tie, primary (the VD) wins. One screen = Display 1
+    # fallback, overlay crops to the phone rect.
     $screens = [System.Windows.Forms.Screen]::AllScreens
-    $vd = $screens | Where-Object { -not $_.Primary } |
-        Select-Object -First 1
-    if ($vd) { return $vd }
+    $script:captureIsVd = ($screens.Count -gt 1)
+    if ($script:captureIsVd) {
+        $vd = $screens | Where-Object { -not (Test-PhysicalScreen $_) } |
+            Select-Object -First 1
+        if ($vd) { return $vd }
+        return [System.Windows.Forms.Screen]::PrimaryScreen
+    }
     if ($emu) { return [System.Windows.Forms.Screen]::FromHandle($emu.Hwnd) }
     return [System.Windows.Forms.Screen]::PrimaryScreen
 }
@@ -187,8 +201,7 @@ function Get-Topology {
     $portrait = $screens |
         Where-Object { $_.Bounds.Height -gt $_.Bounds.Width } |
         Select-Object -First 1
-    $capture = $screens | Where-Object { -not $_.Primary } |
-        Select-Object -First 1
+    $capture = if ($screens.Count -gt 1) { Get-CaptureScreen $null } else { $null }
     return [pscustomobject]@{ Sig = $sig; Portrait = $portrait
                               Capture = $capture }
 }
@@ -234,7 +247,7 @@ function Center-Phone($emu, $windows) {
     # No portrait screen (Mac/Display 1) keeps the emulator's screen.
     $screen = Get-CaptureScreen $emu
     $wa = $screen.WorkingArea
-    if (-not $screen.Primary) {
+    if ($script:captureIsVd) {
         # Virtual-display capture, either orientation: Android fills
         # 100%, no borders/desktop (Andrew Dec 17 + Dec 30, 2026).
         # Full Bounds (not WorkingArea) + ~4% oversize so title bar
@@ -257,7 +270,7 @@ function Center-Phone($emu, $windows) {
     $r = New-Object FleetWin+RECT
     [void][FleetWin]::GetWindowRect($emu.Hwnd, [ref]$r)
     $actualW = $r.R - $r.L; $actualH = $r.B - $r.T
-    if (-not $screen.Primary -and $actualW -gt 0 -and
+    if ($script:captureIsVd -and $actualW -gt 0 -and
         ($actualW -lt $wa.Width * 0.9 -or $actualH -lt $wa.Height * 0.9)) {
         # Emulator enforced its own aspect and shrank: ask oversize
         # by the shrink ratio so the actual window fills the capture.
@@ -398,6 +411,7 @@ while ((Get-Date) -lt $deadline) {
                         # (Dec 17, 2026 live test).
                         $topo = Get-Topology
                         if ($topo.Sig -ne $script:lastTopo) {
+                            Log "topology sig=$($topo.Sig) captureIsVd=$script:captureIsVd capture=$($topo.Capture.Bounds)"
                             $script:lastTopo = $topo.Sig
                             $script:fillAttempts = 0; $script:offStreak = 0
                         }

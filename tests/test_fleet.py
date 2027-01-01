@@ -234,7 +234,7 @@ def test_modern_android_standalone():
                   encoding="utf-8").read()
     assert "8143" in server and "8531" in server
     assert open(os.path.join(ROOT, "modern-android", "VERSION"),
-                encoding="utf-8").read().strip() == "1.0.10"
+                encoding="utf-8").read().strip() == "1.0.11"
     caddy = open(os.path.join(ROOT, "pc-agent", "moonlight-proxy",
                               "Caddyfile"), encoding="utf-8").read()
     assert "taile72a68.ts.net:8531" in caddy
@@ -723,7 +723,7 @@ def test_same_site_stream_and_static_sync_v1044():
     overlay = open(os.path.join(
         ROOT, "pc-agent/moonlight-proxy/loading-overlay.js"),
         encoding="utf-8").read()
-    assert 'OVERLAY_VERSION = "1.0.61"' in overlay
+    assert 'OVERLAY_VERSION = "1.0.62"' in overlay
     assert "ver: OVERLAY_VERSION" in overlay
     assert "urlPresetCount >= PRESET_CAP" in overlay
 
@@ -743,7 +743,7 @@ def test_mint_429_preserve_last_mint_v1045():
     assert "autopairRetryUntil" in overlay
     assert "autopairRetryUntil - now" in overlay
     assert open(os.path.join(ROOT, "VERSION"),
-                encoding="utf-8").read().strip() == "1.0.61"
+                encoding="utf-8").read().strip() == "1.0.62"
 
 
 
@@ -1127,7 +1127,7 @@ def test_false_stopped_probe_and_latch_v1061():
         ROOT, "pc-agent/moonlight-proxy/loading-overlay.js"),
         encoding="utf-8").read()
     assert "function monotonicStage" in overlay
-    assert "gateStage = monotonicStage(gateStage" in overlay
+    assert "monotonicStage(gateStage" in overlay
     assert "function clearGateError" in overlay
     assert "idleStreak >= 8" in overlay
     assert "d.at !== gateAt" in overlay
@@ -1149,3 +1149,26 @@ def test_modern_android_desktop_layout_v1010():
     assert "grid-template-columns:minmax(320px,430px)" in app
     assert "Explicit only" in app
     assert "let explicitAndroidSession = false" in app
+
+
+def test_android_capture_display_and_claim_truth_jan1():
+    arrange = open(os.path.join(ROOT, "pc-agent", "arrange-android.ps1"),
+                   encoding="utf-8").read()
+    assert "function Test-PhysicalScreen" in arrange
+    assert "captureIsVd" in arrange
+    assert "Where-Object { -not $_.Primary }" not in arrange
+    agent = open(os.path.join(ROOT, "pc-agent", "agent.py"),
+                 encoding="utf-8").read()
+    assert "Fresh not-ready gate BEFORE" in agent
+    overlay = open(os.path.join(
+        ROOT, "pc-agent/moonlight-proxy/loading-overlay.js"),
+        encoding="utf-8").read()
+    assert "gateStageSince" in overlay
+    srv = open(os.path.join(ROOT, "modern-android", "server.py"),
+               encoding="utf-8").read()
+    assert 'checking Windows VM' in srv
+    assert 'suspending Windows VM' in srv
+    app = open(os.path.join(ROOT, "modern-android", "index.html"),
+               encoding="utf-8").read()
+    assert "suspending Windows VM if it is up" not in app
+    assert "Checking Windows VM" in app

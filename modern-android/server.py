@@ -41,6 +41,12 @@ def _vm_json(path, payload=None, timeout=5):
         return json.loads(resp.read() or b"{}")
 
 
+def _set_claim_detail(detail):
+    with _claim_lock:
+        if _claim_job["state"] == "running":
+            _claim_job["detail"] = detail
+
+
 def claim_pc():
     """Mutual exclusion (Andrew Dec 30, 2026): switching to Android
     suspends the Windows VM immediately, whatever stage it is at;
@@ -49,6 +55,7 @@ def claim_pc():
     Returns (ok, detail). Unknown Windows state fails closed so we
     never stack emulator + VM and wedge FREEHPGAMER again."""
     windows = None
+    _set_claim_detail("checking Windows VM")
     for _ in range(30):
         try:
             status = _vm_json("/api/status", timeout=3)
@@ -62,6 +69,7 @@ def claim_pc():
         return False, "Windows VM status unknown — not stacking Android on it"
     if not (windows.get("running") or windows.get("vncListening")):
         return True, "Windows VM already stopped"
+    _set_claim_detail("suspending Windows VM")
     try:
         result = _vm_json("/api/control",
                           {"vm": "windows", "action": "suspend"},
@@ -100,7 +108,7 @@ def start_claim_job():
         if _claim_job["state"] == "running":
             return dict(_claim_job)
         _claim_job.update(state="running", ok=None,
-                          detail="suspending Windows VM if it is up",
+                          detail="checking Windows VM",
                           started=time.time(), finished=0.0)
         snapshot = dict(_claim_job)
     threading.Thread(target=_run_claim_job, daemon=True).start()

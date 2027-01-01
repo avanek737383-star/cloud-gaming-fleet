@@ -8,7 +8,7 @@
   // autopair loops hammered mint. One overlay per page, period.
   if (window.__fleetLoadingOverlay) return;
   window.__fleetLoadingOverlay = true;
-  var OVERLAY_VERSION = "1.0.61";
+  var OVERLAY_VERSION = "1.0.62";
 
   // Android portrait + direct touch (Andrew live test Dec 17, 2026):
   // MoonlightWeb's device size is forced landscape, so the virtual
@@ -291,7 +291,7 @@
     return (STAGE_RANK[next] || 0) >= (STAGE_RANK[current] || 0)
       ? next : current;
   }
-  var gateAt = 0;
+  var gateAt = 0, gateStageSince = 0;
   function clearGateError() {
     // A transient stopped/idle poll must not latch forever: later
     // Android progress/ready is proof of life (Dec 31, 2026 82%).
@@ -333,8 +333,20 @@
                     "window-found": 70, "clutter-hidden": 74,
                     "centered-focused": 78, "adb-connected": 82,
                     "boot-completed": 85 };
-    if (android[stage]) return android[stage];
-    if (stage === "ready") return 92;  // host ready, video connecting
+    if (android[stage]) {
+      // Long real waits (guest boot at adb-connected, Jan 1 2027
+      // stuck-at-82) creep within the phase cap by elapsed time:
+      // visibly alive, never claiming the next milestone.
+      var ageS = gateStageSince ? (Date.now() - gateStageSince) / 1000 : 0;
+      var cap = stage === "adb-connected" ? 84 :
+                stage === "boot-completed" ? 90 : android[stage];
+      return Math.min(cap, android[stage] + Math.floor(ageS / 15));
+    }
+    if (stage === "ready") {
+      var readyAgeS = gateStageSince ?
+        (Date.now() - gateStageSince) / 1000 : 0;
+      return Math.min(98, 92 + Math.floor(readyAgeS / 10));
+    }
     return Math.max(load, Math.min(85, gatePercent || 0));
   }
   function paceStep(display, target, elapsedMs) {
@@ -473,7 +485,9 @@
           // within one launch arrange cycles must not walk back.
           if (d.at && gateAt && d.at !== gateAt) gateStage = "";
           if (d.at) gateAt = d.at;
-          gateStage = monotonicStage(gateStage, d.stage || "");
+          var nextStage = monotonicStage(gateStage, d.stage || "");
+          if (nextStage !== gateStage) gateStageSince = Date.now();
+          gateStage = nextStage;
           idleStreak = 0;
           if (d.system === "android" && !d.error &&
               d.stage !== "stopped" && d.stage !== "window-missing")
@@ -500,6 +514,7 @@
           idleStreak = 0; gate = null;
           if (d.ready && d.system) {
             if (d.at) gateAt = d.at;
+            if (gateStage !== "ready") gateStageSince = Date.now();
             gateStage = "ready";
             clearGateError();
             applyPhoneCrop();

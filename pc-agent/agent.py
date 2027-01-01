@@ -1097,18 +1097,25 @@ def launch(system_id, game_id, cold=False):
             # stale rect and an unconfined host desktop. launcher.ps1
             # sees qemu already running, skips the exe, and starts a
             # fresh arrange guard for the current capture topology.
+            resume_at = time.time()
+            # Fresh not-ready gate BEFORE the page opens the stream:
+            # stale ready=100 from the last topology revealed the
+            # host desktop on Jan 1, 2027 while the emulator sat on
+            # the physical panel. Arrange re-verifies capture fill,
+            # focus and confinement, then flips ready.
+            write_readiness("android", "android16", "starting", 55,
+                            False, at=resume_at)
             try:
                 with open(REQUEST, "w", encoding="utf-8") as fh:
                     json.dump({"exe": spec["exe"], "args": [],
                                "system": "android", "game": "android16",
-                               "at": time.time(),
+                               "at": resume_at,
                                "proc": spec["proc"]}, fh)
                 subprocess.run(["schtasks", "/run", "/tn",
                                 "CloudGamingLaunch"],
                                capture_output=True, text=True, timeout=20)
             except Exception:
                 pass
-            reconcile_readiness(health)
             return {"ok": True, "launched": "android/android16",
                     "adopted": STATE["adopted"], "resumed": True,
                     "note": "Android already running and booted — "

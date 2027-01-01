@@ -64,6 +64,14 @@ and are copied to `Y:\CloudGaming\` on the PC.
 
 ## Version
 
+Modern Android v1.0.10 — Jan 1, 2027. Desktop/landscape layout:
+Andrew's Mac screenshot showed a small centered phone card with
+blank space on both sides. Wide landscape now spreads into two
+columns (larger device card left; status, Launch/Stop, and host/
+image/pairing/launch details right, larger text throughout),
+while portrait/phone keeps the original single column. Explicit
+Launch only, unchanged; opening the window never boots Android.
+
 1.0.61 — Dec 31, 2026. False "Android stopped" at 82% (Modern
 Android v1.0.9). Andrew's 5:47 PM video cycled Centering/Clearing/
 Booting/Phone-window at 82%, declared Android stopped, and stayed

@@ -234,7 +234,7 @@ def test_modern_android_standalone():
                   encoding="utf-8").read()
     assert "8143" in server and "8531" in server
     assert open(os.path.join(ROOT, "modern-android", "VERSION"),
-                encoding="utf-8").read().strip() == "1.0.9"
+                encoding="utf-8").read().strip() == "1.0.10"
     caddy = open(os.path.join(ROOT, "pc-agent", "moonlight-proxy",
                               "Caddyfile"), encoding="utf-8").read()
     assert "taile72a68.ts.net:8531" in caddy
@@ -1135,3 +1135,17 @@ def test_false_stopped_probe_and_latch_v1061():
                   encoding="utf-8").read()
     assert r"Android stopped \\u2014" not in parent
     assert r"Android stopped \u2014 launching it again\u2026" in parent
+
+
+def test_modern_android_desktop_layout_v1010():
+    # Andrew Jan 1, 2027 Mac screenshot: tiny centered card, blank
+    # sides. Desktop landscape spreads device/status/launch/details
+    # across two columns; portrait keeps the single column and the
+    # explicit-launch gate is untouched.
+    app = open(os.path.join(ROOT, "modern-android", "index.html"),
+               encoding="utf-8").read()
+    assert "@media (min-width:900px) and (orientation:landscape)" in app
+    assert 'class="stage"' in app and 'class="panel" aria-label' in app
+    assert "grid-template-columns:minmax(320px,430px)" in app
+    assert "Explicit only" in app
+    assert "let explicitAndroidSession = false" in app

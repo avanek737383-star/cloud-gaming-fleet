@@ -118,7 +118,11 @@
     #status { margin:0; max-width:none; min-height:0; text-align:left;
       background:var(--card); border:1px solid var(--border);
       border-radius:20px; padding:20px 22px; font-size:17px; line-height:1.55; }
-    .row { justify-content:flex-start; margin:0; }
+    /* Launch upper-right on desktop (Andrew Jan 1, 2027): the
+       button row leads the panel and hugs the right edge at its
+       natural width instead of sitting mid-panel. Portrait keeps
+       the original centered row below the status. */
+    .row { order:-1; justify-content:flex-end; margin:0; }
     button { padding:17px 34px; font-size:18px; border-radius:16px; }
     dl.details { display:grid; grid-template-columns:repeat(2,minmax(0,1fr));
       gap:12px; margin:0; }

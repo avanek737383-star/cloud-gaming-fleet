@@ -233,7 +233,54 @@ function Set-Taskbar($show) {
 function Restore-Confinement {
     [void][FleetWin]::ClipCursor([IntPtr]::Zero)
     Set-Taskbar $true
+    Restore-NotificationSounds
     Log 'confinement restored: cursor clip + taskbar'
+}
+
+# Windows notification sounds must not come through the Android
+# stream (Andrew Jan 1, 2027 evening): Sunshine captures host
+# audio, so toast/IM/mail sounds played over Android. Silence the
+# notification sound events for the session, restore exact
+# originals on exit. Originals persist to a file so a killed
+# guard cannot strand the PC silent.
+$script:notifBackupPath = Join-Path $root 'notification-sounds-backup.json'
+$script:notifEvents = @('Notification.Default','Notification.IM',
+    'Notification.Mail','Notification.Reminder','Notification.SMS',
+    'Notification.Proximity','SystemNotification')
+function Silence-NotificationSounds {
+    try {
+        if (-not (Test-Path $script:notifBackupPath)) {
+            $orig = @{}
+            foreach ($ev in $script:notifEvents) {
+                $key = "HKCU:\AppEvents\Schemes\Apps\.Default\$ev\.Current"
+                $val = (Get-ItemProperty $key -ErrorAction SilentlyContinue).'(default)'
+                $orig[$ev] = $val
+            }
+            [IO.File]::WriteAllText($script:notifBackupPath,
+                ($orig | ConvertTo-Json -Compress),
+                (New-Object Text.UTF8Encoding($false)))
+        }
+        foreach ($ev in $script:notifEvents) {
+            $key = "HKCU:\AppEvents\Schemes\Apps\.Default\$ev\.Current"
+            if (Test-Path $key) { Set-ItemProperty $key '(default)' '' }
+        }
+        Log 'windows notification sounds silenced for Android session'
+    } catch { Log "notification silence failed: $_" }
+}
+function Restore-NotificationSounds {
+    try {
+        if (-not (Test-Path $script:notifBackupPath)) { return }
+        $orig = Get-Content $script:notifBackupPath -Raw | ConvertFrom-Json
+        foreach ($ev in $script:notifEvents) {
+            $key = "HKCU:\AppEvents\Schemes\Apps\.Default\$ev\.Current"
+            $val = $orig.$ev
+            if ((Test-Path $key) -and $null -ne $val) {
+                Set-ItemProperty $key '(default)' $val
+            }
+        }
+        Remove-Item $script:notifBackupPath -Force
+        Log 'windows notification sounds restored'
+    } catch { Log "notification restore failed: $_" }
 }
 
 function Center-Phone($emu, $windows) {
@@ -331,6 +378,7 @@ function Center-Phone($emu, $windows) {
 }
 
 $script:lastWmAspect = 0
+$script:lastWmCheck = [DateTime]::MinValue
 function Sync-AndroidSize($bounds) {
     # Dynamic phone resolution (Andrew Dec 17, 2026): AVD native
     # 1440x3120 aspect never matches the Safari-viewport-shaped
@@ -341,8 +389,16 @@ function Sync-AndroidSize($bounds) {
     # when aspect changes >2% (topology/rotation), never per loop.
     if (-not $bounds -or $bounds.Width -le 0) { return $false }
     $aspect = $bounds.Width / $bounds.Height
+    # Guest shape drift (Jan 1, 2027 evening): guest was landscape
+    # 1752x1178 inside a portrait capture while lastWmAspect said
+    # portrait, so the aspect cache returned early forever and
+    # Android letterboxed with Windows slivers. Re-verify the
+    # guest's ACTUAL size/rotation at most every 10s even when the
+    # capture aspect is unchanged.
     if ($script:lastWmAspect -gt 0 -and
-        [math]::Abs($aspect - $script:lastWmAspect) / $script:lastWmAspect -lt 0.02) { return $false }
+        [math]::Abs($aspect - $script:lastWmAspect) / $script:lastWmAspect -lt 0.02 -and
+        ((Get-Date) - $script:lastWmCheck).TotalSeconds -lt 10) { return $false }
+    $script:lastWmCheck = Get-Date
     function Even($n) { return [int]([math]::Round($n / 2) * 2) }
     if ($bounds.Height -ge $bounds.Width) {
         $w = 1178; $h = Even (1178 / $aspect)
@@ -357,10 +413,20 @@ function Sync-AndroidSize($bounds) {
     # which re-ran wm size and flashed the guest (Jan 1, 2027).
     # Ask the guest what it already has; same size = no touch.
     $cur = Invoke-Adb "-s emulator-5554 shell wm size" 8000
-    if ($cur -match "Override size: ${w}x${h}") {
+    $wantRot = if ($bounds.Width -gt $bounds.Height) { 1 } else { 0 }
+    $curRot = Invoke-Adb "-s emulator-5554 shell settings get system user_rotation" 8000
+    if ($cur -match "Override size: ${w}x${h}" -and "$curRot" -eq "$wantRot") {
         $script:lastWmAspect = $aspect
-        Log "android display already ${w}x${h}; wm size skipped"
         return $false
+    }
+    if ($cur -match "Override size: ${w}x${h}") {
+        # Size right, rotation wrong (gyro/manual rotate): fix
+        # rotation only, no wm resize flash.
+        [void](Invoke-Adb "-s emulator-5554 shell settings put system accelerometer_rotation 0" 8000)
+        [void](Invoke-Adb "-s emulator-5554 shell settings put system user_rotation $wantRot" 8000)
+        $script:lastWmAspect = $aspect
+        Log "wm size skipped; android rotation corrected to $wantRot for capture $($bounds.Width)x$($bounds.Height)"
+        return $true
     }
     $out = Invoke-Adb "-s emulator-5554 shell wm size ${w}x${h}" 8000
     $out2 = Invoke-Adb "-s emulator-5554 shell wm density $density" 8000
@@ -449,6 +515,7 @@ while ((Get-Date) -lt $deadline) {
                 # Clip cursor to the phone rect, hide taskbar, keep
                 # the emulator foreground until superseded/stopped.
                 $script:guardStage = 'ready'
+                Silence-NotificationSounds
                 while ($true) {
                     # Superseded: the NEW guard owns confinement now;
                     # restoring taskbar/cursor here would unconfine

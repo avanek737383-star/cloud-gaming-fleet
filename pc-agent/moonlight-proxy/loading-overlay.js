@@ -8,7 +8,7 @@
   // autopair loops hammered mint. One overlay per page, period.
   if (window.__fleetLoadingOverlay) return;
   window.__fleetLoadingOverlay = true;
-  var OVERLAY_VERSION = "1.0.64";
+  var OVERLAY_VERSION = "1.0.65";
 
   // Android portrait + direct touch (Andrew live test Dec 17, 2026):
   // MoonlightWeb's device size is forced landscape, so the virtual
@@ -469,6 +469,30 @@
           var decision = presetDecision(
             storeGet("fleet-preset-state"), d.system, changed,
             Date.now());
+          // Orientation flip bypasses the preset cap (Jan 1, 2027
+          // evening): a stale landscape preset in a portrait window
+          // (or the reverse after rotating) letterboxed Android
+          // with desktop slivers, and the cap blocked the one
+          // reload that would fix the shape.
+          if (changed && decision === "cap") {
+            var vpAspect = window.innerWidth / window.innerHeight;
+            var dyn = dynamicSize(window.innerWidth, window.innerHeight);
+            var stored = {};
+            try { stored = JSON.parse(
+              localStorage.getItem("mw-streaming-settings") || "{}");
+            } catch (e) {}
+            var storedAspect = (stored.stream_custom_width &&
+              stored.stream_custom_height)
+              ? stored.stream_custom_width / stored.stream_custom_height
+              : 0;
+            if ((vpAspect >= 1) !== (dyn.width / dyn.height >= 1) ||
+                (storedAspect && (storedAspect >= 1) !== (vpAspect >= 1))) {
+              decision = "reload";
+              storeSet("fleet-preset-state",
+                       { system: d.system, count: 0, at: Date.now() });
+              urlPresetCount = 0;
+            }
+          }
           // URL-carried count is the zero-storage hard cap: if the
           // hash already says preset=2, never reload again even if
           // localStorage is unavailable/not persisting.
@@ -641,9 +665,23 @@
     fleetControlsShown = true;
     var wrap = document.createElement("div");
     wrap.id = "fleet-controls";
-    // Right-aligned (Andrew Dec 17): Gyro (when present), Awake, X.
+    // Right-aligned but clear of Aero's Awake sun + nav rail
+    // (Andrew Jan 1, 2027 evening video: the sun sat on the X in
+    // portrait; in landscape the controls must sit left of the
+    // right-hand navigation). Portrait: controls end left of the
+    // sun (right:12 + 44 wide). Landscape: below the sun, left of
+    // the 48px+safe-area rail.
     wrap.style.cssText = "position:fixed;z-index:99998;display:flex;gap:8px;" +
-      "top:calc(env(safe-area-inset-top,0px) + 10px);right:10px";
+      "top:calc(env(safe-area-inset-top,0px) + 10px);" +
+      "right:calc(env(safe-area-inset-right,0px) + 64px)";
+    try {
+      var ctlStyle = document.createElement("style");
+      ctlStyle.textContent =
+        "@media (orientation:landscape) and (max-height:500px){" +
+        "#fleet-controls{top:calc(env(safe-area-inset-top,0px) + 54px)!important;" +
+        "right:calc(env(safe-area-inset-right,0px) + 56px)!important}}";
+      (document.head || document.documentElement).appendChild(ctlStyle);
+    } catch (e) {}
     function mkBtn(text, label) {
       var b = document.createElement("button");
       b.textContent = text; b.setAttribute("aria-label", label);
@@ -731,7 +769,14 @@
       };
       wrap.appendChild(gyroBtn);
     }
-    wrap.appendChild(awakeBtn); wrap.appendChild(xBtn);
+    // Embedded in Aero the shell sun already holds WakeLock; a
+    // second Awake pill only collides with it. Top-level keeps it.
+    var embeddedCtl = false;
+    try { embeddedCtl = window.self !== window.top; } catch (e) {
+      embeddedCtl = true;
+    }
+    if (!embeddedCtl) wrap.appendChild(awakeBtn);
+    wrap.appendChild(xBtn);
     document.body.appendChild(wrap);
   }
   // Pairing refusal surfacing (Dec 17, 2026): Andrew's Android launch
@@ -1134,12 +1179,29 @@
              tx: viewport.width / 2 - cx * scale,
              ty: viewport.height / 2 - cy * scale };
   }
-  var cropSignature = "", lastCropCheckAt = 0, cropExpected = "";
+  var cropSignature = "", lastCropCheckAt = 0, cropExpected = "",
+      cropClipExpected = "";
   function phoneClipPath(rect) {
     if (!rect) return "";
     function pct(n) { return (Math.max(0, Math.min(1, n)) * 100).toFixed(3) + "%"; }
     return "inset(" + pct(rect.y) + " " + pct(1 - rect.x - rect.w) +
       " " + pct(1 - rect.y - rect.h) + " " + pct(rect.x) + ")";
+  }
+  // Pixel-aligned clip (Jan 1, 2027 evening): rect fractions are of
+  // the captured FRAME, but clip-path % are of the canvas AREA box.
+  // When object-fit:contain letterboxes the frame inside the area,
+  // % clip misaligns and a Windows wallpaper/taskbar sliver survives
+  // beside Android. Compute insets in px from the actual media rect
+  // relative to the area box.
+  function phoneClipPx(areaRect, media, rect) {
+    if (!areaRect || !media || !rect) return phoneClipPath(rect);
+    var left = (media.left - areaRect.left) + rect.x * media.width;
+    var top = (media.top - areaRect.top) + rect.y * media.height;
+    var right = areaRect.width - (left + rect.w * media.width);
+    var bottom = areaRect.height - (top + rect.h * media.height);
+    function px(n) { return Math.max(0, n).toFixed(1) + "px"; }
+    return "inset(" + px(top) + " " + px(right) + " " +
+      px(bottom) + " " + px(left) + ")";
   }
   function applyPhoneCrop() {
     // After reveal the rect changes rarely (arrange guard writes
@@ -1162,7 +1224,7 @@
     // the host desktop beside it). A matching signature is only
     // settled while our transform + clip are still actually there.
     if (sig === cropSignature && area.style.transform === cropExpected &&
-        area.style.clipPath === phoneClipPath(phoneRect)) return;
+        area.style.clipPath === cropClipExpected) return;
     // Measure untransformed, then apply (feedback loop otherwise).
     area.style.transform = "";
     area.style.clipPath = "";
@@ -1176,7 +1238,9 @@
     // alone leaves the host desktop visible beside a full-height
     // portrait phone in a landscape window. The clip masks every
     // non-Android pixel; black bars replace the desktop.
-    area.style.clipPath = phoneClipPath(phoneRect);
+    cropClipExpected = phoneClipPx(area.getBoundingClientRect(),
+                                   media, phoneRect);
+    area.style.clipPath = cropClipExpected;
     if (!t || (Math.abs(t.scale - 1) < 0.02 &&
                Math.abs(t.tx) < 2 && Math.abs(t.ty) < 2)) {
       cropExpected = "";
@@ -1208,6 +1272,7 @@
                        mwFrameDecision: mwFrameDecision,
                        phoneCropTransform: phoneCropTransform,
                        phoneClipPath: phoneClipPath,
+                       phoneClipPx: phoneClipPx,
                        resizeDecision: resizeDecision,
                        reconnectDecision: reconnectDecision };
   }

@@ -152,7 +152,7 @@
   <div class="dot" id="dot"></div>
 </div>
 <section class="panel" aria-label="Android controls">
-  <p class="lede details">A real Android 16 phone, streamed from FREEHPGAMER. It stays off until you explicitly launch it here.</p>
+  <p class="lede details">A real Android 16 phone, streamed from FREEHPGAMER. Opening this app launches it automatically, phone or desktop.</p>
   <div id="status">Checking the PC…</div>
   <div class="row">
     <button id="launch" disabled>Launch Android</button>
@@ -162,7 +162,7 @@
     <div><dt>Host</dt><dd>FREEHPGAMER</dd></div>
     <div><dt>Image</dt><dd>Android 16 · Google Play</dd></div>
     <div><dt>Pairing</dt><dd>Automatic · no PIN</dd></div>
-    <div><dt>Launch</dt><dd>Explicit only · never auto-starts</dd></div>
+    <div><dt>Launch</dt><dd>Automatic on open</dd></div>
   </dl>
 </section>
 </main>
@@ -239,11 +239,16 @@ async function refreshStatus() {
     } else {
       dot.className = "dot";
       $("status").textContent =
-        "Android is off. Launch boots the emulator on FREEHPGAMER and opens the stream — boot progress shows in-stream, pairing is automatic, no PIN.";
+        "Android is off. Opening this app boots the emulator on FREEHPGAMER and opens the stream — boot progress shows in-stream, pairing is automatic, no PIN.";
       launch.textContent = "▶ Launch Android";
       stop.hidden = true;
     }
     launch.disabled = health.state === "storage-missing";
+    if (!autoLaunchTried && !streamOpen &&
+        health.state !== "storage-missing") {
+      autoLaunchTried = true;
+      launch();
+    }
   } catch (e) {
     agentUp = false;
     $("dot").className = "dot busy";
@@ -269,11 +274,14 @@ function fleetUrl() {
 
 let streamOpen = false, hiddenAt = 0, reconnectTimer = null,
     reconnectAttempts = 0;
-// Explicit-intent gate (Andrew Dec 30, 2026): opening this window,
-// polling status, restoring a stream iframe, visibility return, or
-// a watchdog must NEVER boot Android. Only a Launch/Resume click
-// (or Retry after Android stopped) in this page session may launch.
+// Auto-launch on open (Andrew Jan 1, 2027 evening, overriding the
+// Dec 30 explicit-click rule): tapping/clicking Modern Android IS
+// the intent, mobile and desktop. Opening the app launches/resumes
+// once per page load; status polling and watchdogs still never
+// stack launches, and a failed auto-launch leaves the button as
+// the manual retry instead of looping.
 let explicitAndroidSession = false;
+let autoLaunchTried = false;
 function showReconnect(text, manual) {
   $("reconnectText").textContent = text;
   $("reconnectRetry").hidden = !manual;
@@ -363,7 +371,7 @@ async function repairThenReload(reason) {
         await relaunchAndroid();
       } else {
         showReconnect("Android is stopped \u2014 tap Retry to " +
-          "launch it. Opening this window does not start it.", true);
+          "launch it again.", true);
       }
       return;
     }
@@ -381,7 +389,7 @@ function armReconnectWatchdog(ms) {
       showReconnect("Still connecting\u2026", false);
     if (!explicitAndroidSession) {
       showReconnect("Android is not launched \u2014 tap Launch " +
-        "Android when you want it started.", true);
+        "Android to start it.", true);
     } else if (reconnectAttempts < 1) {
       reconnectAttempts += 1;
       repairThenReload("parent-watchdog");

@@ -236,7 +236,7 @@ def test_modern_android_standalone():
                   encoding="utf-8").read()
     assert "8143" in server and "8531" in server
     assert open(os.path.join(ROOT, "modern-android", "VERSION"),
-                encoding="utf-8").read().strip() == "1.0.14"
+                encoding="utf-8").read().strip() == "1.0.15"
     caddy = open(os.path.join(ROOT, "pc-agent", "moonlight-proxy",
                               "Caddyfile"), encoding="utf-8").read()
     assert "taile72a68.ts.net:8531" in caddy
@@ -551,7 +551,7 @@ def test_android_portrait_direct_touch():
     assert "dynamicSize" in overlay  # viewport-aspect stream size
     assert "stream_custom_width" in overlay and "dyn.width" in overlay
     assert "object-fit:contain" in overlay  # no crop, status bar visible
-    assert "right:10px" in overlay  # Gyro/Awake/X right-aligned
+    assert "safe-area-inset-right,0px) + 64px" in overlay  # controls clear of Aero sun/nav
     assert "fleet-gyro-granted" in overlay  # in-stream gyro button
     assert "requestPermission" in overlay
     assert "others_off = true" in overlay
@@ -725,7 +725,7 @@ def test_same_site_stream_and_static_sync_v1044():
     overlay = open(os.path.join(
         ROOT, "pc-agent/moonlight-proxy/loading-overlay.js"),
         encoding="utf-8").read()
-    assert 'OVERLAY_VERSION = "1.0.64"' in overlay
+    assert 'OVERLAY_VERSION = "1.0.65"' in overlay
     assert "ver: OVERLAY_VERSION" in overlay
     assert "urlPresetCount >= PRESET_CAP" in overlay
 
@@ -745,7 +745,7 @@ def test_mint_429_preserve_last_mint_v1045():
     assert "autopairRetryUntil" in overlay
     assert "autopairRetryUntil - now" in overlay
     assert open(os.path.join(ROOT, "VERSION"),
-                encoding="utf-8").read().strip() == "1.0.64"
+                encoding="utf-8").read().strip() == "1.0.65"
 
 
 
@@ -1059,6 +1059,26 @@ def test_android_windows_mutual_exclusion_v1055():
     assert parent.count("await claimPc()") >= 2  # launch + relaunch
 
 
+def test_android_auto_launches_on_open_v1015():
+    # Andrew Jan 1, 2027 evening overrides Dec 30: tapping/clicking
+    # Modern Android auto-launches, mobile + desktop, once per load.
+    app = open(os.path.join(ROOT, "modern-android", "index.html"),
+               encoding="utf-8").read()
+    assert "autoLaunchTried" in app and "Automatic on open" in app
+    assert "never auto-starts" not in app
+    overlay = open(os.path.join(
+        ROOT, "pc-agent/moonlight-proxy/loading-overlay.js"),
+        encoding="utf-8").read()
+    assert "phoneClipPx" in overlay  # px-aligned crop, no Win sliver
+    assert "Orientation flip bypasses the preset cap" in overlay
+    assert "safe-area-inset-right,0px) + 64px" in overlay
+    arrange = open(os.path.join(ROOT, "pc-agent", "arrange-android.ps1"),
+                   encoding="utf-8").read()
+    assert "Silence-NotificationSounds" in arrange
+    assert "Restore-NotificationSounds" in arrange
+    assert "Guest shape drift" in arrange
+
+
 def test_android_never_auto_launches_v1058():
     app = open(os.path.join(ROOT, "modern-android", "index.html"),
                encoding="utf-8").read()
@@ -1149,7 +1169,7 @@ def test_modern_android_desktop_layout_v1010():
     assert "@media (min-width:900px) and (orientation:landscape)" in app
     assert 'class="stage"' in app and 'class="panel" aria-label' in app
     assert "grid-template-columns:minmax(320px,430px)" in app
-    assert "Explicit only" in app
+    assert "Automatic on open" in app
     assert "let explicitAndroidSession = false" in app
 
 

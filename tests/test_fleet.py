@@ -236,7 +236,7 @@ def test_modern_android_standalone():
                   encoding="utf-8").read()
     assert "8143" in server and "8531" in server
     assert open(os.path.join(ROOT, "modern-android", "VERSION"),
-                encoding="utf-8").read().strip() == "1.0.16"
+                encoding="utf-8").read().strip() == "1.0.17"
     caddy = open(os.path.join(ROOT, "pc-agent", "moonlight-proxy",
                               "Caddyfile"), encoding="utf-8").read()
     assert "taile72a68.ts.net:8531" in caddy
@@ -725,7 +725,7 @@ def test_same_site_stream_and_static_sync_v1044():
     overlay = open(os.path.join(
         ROOT, "pc-agent/moonlight-proxy/loading-overlay.js"),
         encoding="utf-8").read()
-    assert 'OVERLAY_VERSION = "1.0.66"' in overlay
+    assert 'OVERLAY_VERSION = "1.0.67"' in overlay
     assert "ver: OVERLAY_VERSION" in overlay
     assert "urlPresetCount >= PRESET_CAP" in overlay
 
@@ -745,7 +745,7 @@ def test_mint_429_preserve_last_mint_v1045():
     assert "autopairRetryUntil" in overlay
     assert "autopairRetryUntil - now" in overlay
     assert open(os.path.join(ROOT, "VERSION"),
-                encoding="utf-8").read().strip() == "1.0.66"
+                encoding="utf-8").read().strip() == "1.0.67"
 
 
 
@@ -1268,4 +1268,55 @@ def test_android_autolaunch_probe_fast_resume_black_frame_v1066():
         ROOT, "pc-agent/moonlight-proxy/loading-overlay.js"),
         encoding="utf-8").read()
     assert "mwSustainedFrame" in overlay
-    assert 'OVERLAY_VERSION = "1.0.66"' in overlay
+    assert 'OVERLAY_VERSION = "1.0.67"' in overlay
+
+
+def test_android_reconnect_back_monotonic_pct_v1067():
+    # Jan 1, 2027 8:01 PM video + PC diag log: 92% Connecting ->
+    # reveal via MW marker -> post-reveal watchdog demanded pixel
+    # proof iOS WebGL cannot give -> reconnect-white-or-stalled
+    # 19:56:58 -> reload back to 1% -> parent Reconnecting curtain
+    # covered the back button while overlay progress re-armed the
+    # parent watchdog forever, so Retry never appeared.
+    app = open(os.path.join(ROOT, "modern-android", "index.html"),
+               encoding="utf-8").read()
+    overlay = open(os.path.join(
+        ROOT, "pc-agent/moonlight-proxy/loading-overlay.js"),
+        encoding="utf-8").read()
+    # One live proof: reveal marker also satisfies watchdogs.
+    assert "function liveProof()" in overlay
+    assert "frameLive() || mwFirstFrame()" in overlay
+    assert "if (liveProof()) { lastLiveAt" in overlay
+    assert "mwSustainedFrame()) {\n      authReadySince = 0;" in overlay
+    # Monotonic percent across autopair/repair/reconnect reloads.
+    assert "fleet-pct-floor" in overlay
+    assert "savePctFloor(92)" in overlay
+    assert "pctFloorRestore" in overlay
+    # Back always present: bar above curtain + curtain's own Back.
+    assert "z-index:9" in app and "reconnectBack" in app
+    assert '{ fleet: "back" }' in overlay
+    assert 'e.data.fleet === "back"' in app
+    # Progress hides the parent curtain (one status line) and the
+    # watchdog is bounded by an absolute attempt deadline.
+    assert "streamDeadlineAt" in app
+    assert "Math.min(wait, Math.max(0, streamDeadlineAt" in app
+    progress = app.split('e.data.fleet === "progress"', 1)[1].split(
+        'e.data.fleet === "android-stopped"', 1)[0]
+    assert "hideReconnect()" in progress
+    assert "attemptPct = Math.max(attemptPct" in progress
+    # Auto-launch on every entry: back arms re-entry, leave/return
+    # relaunches; stale kept-alive page reloads on version move;
+    # status probes are single-flight (no two statuses).
+    assert "reentryArmed" in app and "noteReturned" in app
+    assert "IntersectionObserver" in app
+    assert "checkPageVersion" in app and "PAGE_VERSION" in app
+    assert "statusInFlight" in app
+    # Resume never suspends Windows; claim only when switching.
+    assert "if (!resuming)" in app
+    assert app.count("await claimPc()") >= 2
+    # Bounded overlay reconnect: Retry at 25s, not stuck forever.
+    assert "Retry appears at 25s" in overlay
+    assert 'OVERLAY_VERSION = "1.0.67"' in overlay
+    ver = open(os.path.join(ROOT, "modern-android", "VERSION"),
+               encoding="utf-8").read().strip()
+    assert f'PAGE_VERSION = "{ver}"' in app

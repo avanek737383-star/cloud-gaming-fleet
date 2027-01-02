@@ -8,7 +8,7 @@
   // autopair loops hammered mint. One overlay per page, period.
   if (window.__fleetLoadingOverlay) return;
   window.__fleetLoadingOverlay = true;
-  var OVERLAY_VERSION = "1.0.66";
+  var OVERLAY_VERSION = "1.0.67";
 
   // Android portrait + direct touch (Andrew live test Dec 17, 2026):
   // MoonlightWeb's device size is forced landscape, so the virtual
@@ -330,6 +330,28 @@
   // decoded frame. Phase text always names the current phase.
   var displayPct = 0, pairingPhase = false, repairingPhase = false,
       lastPaceAt = 0;
+  // Monotonic percent across reloads (Jan 1, 2027 8:01 PM video:
+  // 92% Connecting -> Reconnecting -> reload -> back to 1% and
+  // load from there). Autopair/repair/reconnect reloads are the
+  // SAME attempt, so the percent floor persists (3 min) and the
+  // reloaded overlay resumes from it, never from 0/1. Cleared on
+  // frame-live; a genuinely new launch after that starts fresh.
+  var PCT_FLOOR_MS = 3 * 60 * 1000, pctFloorSaved = -1;
+  function savePctFloor(pct) {
+    var v = Math.min(98, Math.max(0, Math.round(pct || 0)));
+    if (v === pctFloorSaved) return;
+    pctFloorSaved = v;
+    storeSet("fleet-pct-floor",
+             { pct: v, stage: gateStage || "", at: Date.now() });
+  }
+  (function restorePctFloor() {
+    var st = storeGet("fleet-pct-floor");
+    if (st && pctFloorRestore(st, Date.now()) > 0) {
+      displayPct = pctFloorRestore(st, Date.now());
+      pctFloorSaved = displayPct;
+      if (st.stage && st.stage !== "stopped") gateStage = st.stage;
+    }
+  })();
   var authChecked = false, authOk = false, authCheckedAt = 0;
   function phaseTarget(stage, gatePercent, resourcePct, hasVideo, authReady, ageOverrideS) {
     if (hasVideo) return 100;
@@ -427,6 +449,7 @@
     }
     label.textContent = phaseText() + "\u2026 " + displayPct + "%";
     bar.style.width = displayPct + "%";
+    savePctFloor(displayPct);
     // Parent watchdog coordination: progress is proof of life, so
     // the Modern Android page must not fire its own repair while
     // boot/connect is visibly advancing here.
@@ -648,6 +671,8 @@
       if (displayPct >= 100) {
         clearInterval(sweepTimer);
         done = true;
+        storeDel("fleet-pct-floor");
+        pctFloorSaved = -1;
         label.textContent = "Connecting video\u2026 100%";
         overlay.style.opacity = "0";
         try { window.parent.postMessage(
@@ -1120,6 +1145,16 @@
     if (pinPageVisible()) return false;
     return frameLive();
   }
+  // One live proof everywhere (Jan 1, 2027 19:56:58 diag:
+  // reconnect-white-or-stalled 8s after reveal). Reveal accepted
+  // MoonlightWeb's sustained first-frame marker because iOS
+  // WebGL canvas pixels read back blank, but the post-reveal
+  // watchdog/diag/no-frame repair demanded pixel proof alone —
+  // so a revealed stream was declared stalled ~10s later, every
+  // time, and reloaded back to 1%. Marker-at-ready is live.
+  function liveProof() {
+    return frameLive() || mwFirstFrame();
+  }
   function build() {
     if (overlay || !document.body) return;
     if (document.getElementById("fleet-loading")) return;
@@ -1288,7 +1323,8 @@
                        phoneClipPath: phoneClipPath,
                        phoneClipPx: phoneClipPx,
                        resizeDecision: resizeDecision,
-                       reconnectDecision: reconnectDecision };
+                       reconnectDecision: reconnectDecision,
+                       pctFloorRestore: pctFloorRestore };
   }
   // Reattach after screen-off/background (Andrew Dec 29, 2026
   // 9:47 PM: screen off/on -> loading %, out/back -> blank white).
@@ -1298,6 +1334,10 @@
   // for tests: auto-reload at most 3x per 10 min, then honest
   // manual Retry (host asleep/hung must not reload-loop).
   var RECONNECT_CAP = 3, RECONNECT_WINDOW_MS = 10 * 60 * 1000;
+  function pctFloorRestore(state, now) {
+    if (!state || now - (state.at || 0) > PCT_FLOOR_MS) return 0;
+    return Math.min(98, Math.max(0, state.pct || 0));
+  }
   function reconnectDecision(state, now) {
     if (!state || now - (state.at || 0) > RECONNECT_WINDOW_MS)
       return { action: "reload", count: 1 };
@@ -1434,7 +1474,7 @@
     // the agent's stream-port guess (8080) never matched the real
     // Caddy/MoonlightWeb session, so an actively watched stream
     // looked idle for 5 minutes. A live frame every 20 s is proof.
-    if (done && !frameLive()) return;
+    if (done && !liveProof()) return;
     diagBeacon(done ? "heartbeat" : "tick");
   }, 10000);
   var watcher = setInterval(function () {
@@ -1530,7 +1570,8 @@
   }
   function checkNoFrameRepair() {
     if (done || repairInFlight || document.hidden) return;
-    if (!authReadyNoGate() || streamReady || frameLive()) {
+    if (!authReadyNoGate() || streamReady || frameLive() ||
+        mwSustainedFrame()) {
       authReadySince = 0;
       return;
     }
@@ -1551,6 +1592,7 @@
     }
     storeSet("fleet-repair-state",
              { count: decision.count, at: Date.now() });
+    savePctFloor(Math.max(displayPct, 92));
     repairInFlight = true;
     repairingPhase = true;
     try { window.parent.postMessage(
@@ -1596,6 +1638,23 @@
         "Tap Retry, or wake/check the PC."
       : "Reconnecting to Android\u2026 usually back in under a minute.";
     el.appendChild(msg);
+    var row = document.createElement("div");
+    row.style.cssText = "display:flex;gap:10px;flex-wrap:wrap;" +
+      "justify-content:center";
+    el.appendChild(row);
+    // Back/control always present, even mid-reconnect (Jan 1,
+    // 2027 video: back disappeared under Reconnecting).
+    var backBtn = document.createElement("button");
+    backBtn.textContent = "\u2190 Android";
+    backBtn.style.cssText = "padding:12px 22px;border-radius:999px;" +
+      "border:1px solid rgba(255,255,255,.35);" +
+      "background:rgba(255,255,255,.14);color:#e8f6ff;" +
+      "font-size:16px;font-weight:600";
+    backBtn.onclick = function () {
+      try { window.parent.postMessage(
+        { fleet: "back" }, "*"); } catch (e) {}
+    };
+    row.appendChild(backBtn);
     if (!manual) {
       var startedAt = Date.now();
       var eta = document.createElement("div");
@@ -1605,22 +1664,29 @@
       var etaTimer = setInterval(function () {
         if (!document.body.contains(el)) { clearInterval(etaTimer); return; }
         var s = Math.round((Date.now() - startedAt) / 1000);
-        eta.textContent = "Waiting " + s + "s \u2014 if this passes ~60s, Retry will appear.";
+        eta.textContent = "Waiting " + s + "s \u2014 reconnecting automatically; Retry appears at 25s.";
+        // Bounded: never a stuck Reconnecting with no way out.
+        if (s >= 25 && !row.querySelector(".fleet-reconnect-retry"))
+          row.appendChild(mkReconnectRetry());
       }, 1000);
     }
-    if (manual) {
+    function mkReconnectRetry() {
       var btn = document.createElement("button");
+      btn.className = "fleet-reconnect-retry";
       btn.textContent = "Retry stream";
       btn.style.cssText = "padding:12px 22px;border-radius:999px;border:0;" +
         "background:#7c3aed;color:#fff;font-size:16px;font-weight:600";
       btn.onclick = function () {
         storeDel("fleet-reconnect-state");
+        storeDel("fleet-repair-state");
+        savePctFloor(Math.max(displayPct, 92));
         try { window.parent.postMessage(
           { fleet: "android-stopped" }, "*"); } catch (e) {}
         setTimeout(function () { location.reload(); }, 600);
       };
-      el.appendChild(btn);
+      return btn;
     }
+    if (manual) row.appendChild(mkReconnectRetry());
     document.body.appendChild(el);
   }
   function startReconnect(why) {
@@ -1638,6 +1704,8 @@
     }
     storeSet("fleet-reconnect-state",
              { count: decision.count, at: Date.now() });
+    // Reload resumes at Connecting-video percent, never 1%.
+    savePctFloor(92);
     reconnectCurtain(false);
     setTimeout(function () { location.reload(); }, 700);
   }
@@ -1672,7 +1740,7 @@
   }
   setInterval(function () {
     if (!done || document.hidden || reconnecting || stoppedShown) return;
-    if (frameLive()) { lastLiveAt = Date.now(); return; }
+    if (liveProof()) { lastLiveAt = Date.now(); return; }
     var now = Date.now();
     if (reattachUntil && now > reattachUntil) {
       reattachUntil = 0;

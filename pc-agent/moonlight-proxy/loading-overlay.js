@@ -8,7 +8,7 @@
   // autopair loops hammered mint. One overlay per page, period.
   if (window.__fleetLoadingOverlay) return;
   window.__fleetLoadingOverlay = true;
-  var OVERLAY_VERSION = "1.0.65";
+  var OVERLAY_VERSION = "1.0.66";
 
   // Android portrait + direct touch (Andrew live test Dec 17, 2026):
   // MoonlightWeb's device size is forced landscape, so the virtual
@@ -622,8 +622,10 @@
     // rect (VD full-frame counts) so confinement/crop are armed.
     if (fleetSystem === "android" &&
         (gateStage !== "ready" || !phoneRect)) return;
-    if (streamReady && gateChecked && !gate && !gateError &&
-        authOk && frameLive()) finish();
+    if (gateChecked && !gate && !gateError && authOk &&
+        (frameLive() || mwSustainedFrame())) {
+      streamReady = true; finish();
+    }
   }
   function bump() {
     if (done) return;
@@ -1100,7 +1102,19 @@
         if (max - min > 24) return true;
       } catch (e) { /* tainted canvas: fall through to MW marker */ }
     }
-    return mwFirstFrame();
+    return false;
+  }
+  // MW first-frame marker without pixel proof (Jan 1, 2027 evening
+  // black Gyro screen): step-3 done revealed a uniformly black
+  // canvas. Marker alone now only counts after it has held for
+  // 6 s (iOS WebGL readback is blank even when frames flow, so a
+  // sustained marker at gate-ready is still the fallback proof);
+  // before that the curtain + no-frame repair stay in charge.
+  var mwMarkerSince = 0;
+  function mwSustainedFrame() {
+    if (!mwFirstFrame()) { mwMarkerSince = 0; return false; }
+    if (!mwMarkerSince) mwMarkerSince = Date.now();
+    return Date.now() - mwMarkerSince >= 6000;
   }
   function ready() {
     if (pinPageVisible()) return false;

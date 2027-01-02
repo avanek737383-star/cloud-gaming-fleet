@@ -117,14 +117,21 @@ def proc_running(name):
     return proc_state(name) is True
 
 
+_gpu_cache = {"at": 0.0, "value": None}
 def gpu_info():
+    # Cached (Jan 1, 2027): /status is the auto-launch gate; nvidia-smi
+    # + Steam scan + pnputil under load made the first fetch reject
+    # and auto-launch never fired. Heavy parts cache 30 s.
+    if _gpu_cache["value"] is not None and time.time() - _gpu_cache["at"] < 30:
+        return _gpu_cache["value"]
     try:
         out = subprocess.run(
             ["nvidia-smi", "--query-gpu=name,utilization.gpu,memory.used,memory.total",
              "--format=csv,noheader"], capture_output=True, text=True, timeout=10).stdout.strip()
+        _gpu_cache.update(at=time.time(), value=out)
         return out
     except Exception as exc:
-        return f"unknown ({exc})"
+        return _gpu_cache["value"] or f"unknown ({exc})"
 
 
 STEAM_ROOT = r"C:\Program Files (x86)\Steam"
@@ -148,7 +155,16 @@ def steam_library_apps():
     return [os.path.join(r, "steamapps") for r in roots]
 
 
+_steam_cache = {"at": 0.0, "value": None}
 def steam_games():
+    if _steam_cache["value"] is not None and time.time() - _steam_cache["at"] < 30:
+        return _steam_cache["value"]
+    result = _steam_games_scan()
+    _steam_cache.update(at=time.time(), value=result)
+    return result
+
+
+def _steam_games_scan():
     """Installed Steam games from appmanifests across all libraries —
     hub renders one launch button per game, so new installs (and
     library moves, e.g. C:->Y: Dec 16, 2026) appear automatically."""
@@ -1092,6 +1108,21 @@ def launch(system_id, game_id, cold=False):
                 STATE["running"] == "android/android16"
                 and health["boot_completed"]):
             note_activity("launch-resume")
+            # Fast resume (Jan 1, 2027 evening): backing out and
+            # re-entering reset readiness to 55% and re-ran the
+            # whole arrange, so resume "took forever" and the
+            # percent restarted. If readiness is already ready
+            # with a rect and the guard updated it recently, the
+            # session is still confined -- resume instantly.
+            raw = _read_readiness_raw() or {}
+            if (raw.get("system") == "android" and raw.get("ready")
+                    and raw.get("rect")
+                    and time.time() - (raw.get("updated") or 0) < 180):
+                return {"ok": True, "launched": "android/android16",
+                        "adopted": STATE["adopted"], "resumed": True,
+                        "fast_resume": True,
+                        "note": "Android already running, booted and "
+                                "confined — instant resume."}
             # Re-arm arrange/confinement: the old guard may have
             # exited (4-min bound, crash, idle-stop race) leaving a
             # stale rect and an unconfined host desktop. launcher.ps1

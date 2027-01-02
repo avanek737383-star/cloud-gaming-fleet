@@ -187,9 +187,38 @@ async function load() {
   setInterval(refreshStatus, 5000);
 }
 
+async function fetchJson(url, ms) {
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), ms || 6000);
+  try {
+    return await (await fetch(url, {cache: "no-store",
+      signal: ctl.signal})).json();
+  } finally { clearTimeout(t); }
+}
+let statusFailures = 0, statusRetryTimer = null;
 async function refreshStatus() {
   try {
-    const st = await (await fetch(cfg.agent_url + "/status")).json();
+    // Lightweight probe first (Jan 1, 2027 evening: full /status
+    // scans GPU/Steam/displays and the first fetch rejected, so
+    // auto-launch never fired and Andrew sat on "PC agent
+    // unreachable" with a disabled button). /android-state is one
+    // tasklist check; it alone can arm auto-launch. Full status
+    // still follows for the virtual-display stream link.
+    if (!autoLaunchTried && !streamOpen) {
+      try {
+        const lite = await fetchJson(cfg.agent_url + "/android-state", 4000);
+        if (lite && lite.ok) {
+          agentUp = true; statusFailures = 0;
+          running = lite.running ||
+            (lite.qemu_running ? "android/android16" : null);
+          window._health = lite.android_health || {};
+          autoLaunchTried = true;
+          launch();
+        }
+      } catch (e) { /* full status + retry below decides */ }
+    }
+    const st = await fetchJson(cfg.agent_url + "/status", 8000);
+    statusFailures = 0;
     window._health = st.android_health || {};
     agentUp = true;
     running = st.running ||
@@ -251,11 +280,22 @@ async function refreshStatus() {
     }
   } catch (e) {
     agentUp = false;
+    statusFailures += 1;
     $("dot").className = "dot busy";
-    $("status").textContent =
-      "PC agent unreachable — is FREEHPGAMER awake and on the tailnet?";
-    $("launch").disabled = true;
+    // Transient agent/Tailscale hiccup must not dead-end the tap:
+    // keep Launch enabled as manual retry and keep probing until
+    // the agent answers, then auto-launch fires on its own.
+    $("status").textContent = statusFailures < 4
+      ? "PC agent not answering yet — retrying automatically…"
+      : "PC agent unreachable — is FREEHPGAMER awake and on the tailnet? Still retrying; Launch also retries.";
+    $("launch").disabled = false;
+    $("launch").textContent = "▶ Launch Android";
     $("stop").hidden = true;
+    if (!autoLaunchTried && !streamOpen && !statusRetryTimer) {
+      statusRetryTimer = setTimeout(() => {
+        statusRetryTimer = null; refreshStatus();
+      }, 1500);
+    }
   }
 }
 

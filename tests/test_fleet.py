@@ -236,7 +236,7 @@ def test_modern_android_standalone():
                   encoding="utf-8").read()
     assert "8143" in server and "8531" in server
     assert open(os.path.join(ROOT, "modern-android", "VERSION"),
-                encoding="utf-8").read().strip() == "1.0.15"
+                encoding="utf-8").read().strip() == "1.0.16"
     caddy = open(os.path.join(ROOT, "pc-agent", "moonlight-proxy",
                               "Caddyfile"), encoding="utf-8").read()
     assert "taile72a68.ts.net:8531" in caddy
@@ -445,7 +445,7 @@ def test_readiness_gate_race_and_confinement():
     overlay = open(os.path.join(ROOT, "pc-agent", "moonlight-proxy",
                                 "loading-overlay.js"), encoding="utf-8").read()
     assert "gateChecked" in overlay
-    assert "streamReady && gateChecked && !gate" in overlay
+    assert "gateChecked && !gate && !gateError && authOk" in overlay
     assert "stopping-previous" in overlay and "cooldown" in overlay
     # Input confinement: phone-rect clicks + desktop shortcuts.
     assert "pointInPhone" in overlay and "isDesktopShortcut" in overlay
@@ -522,7 +522,7 @@ def test_autopair_no_pin_anywhere():
     # PIN page never visible (Andrew Dec 17 Mac Safari): curtain
     # requires confirmed auth, PIN page excluded from ready(), and
     # autopair retries behind the curtain instead of lifting it.
-    assert "authOk && frameLive()" in overlay
+    assert "frameLive() || mwSustainedFrame()" in overlay
     assert "pinPageVisible" in overlay
     assert "fleet-autopair-at" not in overlay  # no 2-min lockout
     assert "Retry pairing" in overlay
@@ -725,7 +725,7 @@ def test_same_site_stream_and_static_sync_v1044():
     overlay = open(os.path.join(
         ROOT, "pc-agent/moonlight-proxy/loading-overlay.js"),
         encoding="utf-8").read()
-    assert 'OVERLAY_VERSION = "1.0.65"' in overlay
+    assert 'OVERLAY_VERSION = "1.0.66"' in overlay
     assert "ver: OVERLAY_VERSION" in overlay
     assert "urlPresetCount >= PRESET_CAP" in overlay
 
@@ -745,7 +745,7 @@ def test_mint_429_preserve_last_mint_v1045():
     assert "autopairRetryUntil" in overlay
     assert "autopairRetryUntil - now" in overlay
     assert open(os.path.join(ROOT, "VERSION"),
-                encoding="utf-8").read().strip() == "1.0.65"
+                encoding="utf-8").read().strip() == "1.0.66"
 
 
 
@@ -1251,3 +1251,21 @@ def test_android_desktop_mask_and_no_flash_loop():
     assert "fillAttempts -lt 1" in arrange  # one attempt, no flashing
     assert "wm size skipped" in arrange  # resume must not re-flash guest
     assert "user_rotation" in arrange
+
+
+def test_android_autolaunch_probe_fast_resume_black_frame_v1066():
+    # Jan 1, 2027 7:40 PM: tap sat on "PC agent unreachable",
+    # black Gyro screen after 85%, resume percent restarted.
+    app = open(os.path.join(ROOT, "modern-android", "index.html"),
+               encoding="utf-8").read()
+    assert "/android-state" in app and "retrying automatically" in app
+    assert '$("launch").disabled = true;\n    $("stop").hidden = true;\n  }\n}\n\nfunction fleetUrl' not in app
+    agent = open(os.path.join(ROOT, "pc-agent", "agent.py"),
+                 encoding="utf-8").read()
+    assert "fast_resume" in agent and "_gpu_cache" in agent
+    assert "_steam_cache" in agent
+    overlay = open(os.path.join(
+        ROOT, "pc-agent/moonlight-proxy/loading-overlay.js"),
+        encoding="utf-8").read()
+    assert "mwSustainedFrame" in overlay
+    assert 'OVERLAY_VERSION = "1.0.66"' in overlay
